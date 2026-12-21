@@ -111,30 +111,6 @@ document.querySelector("#start").addEventListener("click", async () => {
       optionalFeatures: ["local-floor"]
     });
     session.addEventListener("inputsourceschange", inspectInputs);
-    session.addEventListener("selectstart", (event) => {
-      const hand = event.inputSource.handedness;
-      if (hand !== "left" && hand !== "right") return;
-      pressedTriggers.add(hand);
-      solaceArmed = true;
-      lastControllerY = null;
-      previousPoseTime = 0;
-      markerMat.color.setHex(0xff4f9a);
-      markerMat.emissive.setHex(0xbe185d);
-      halo.material.color.setHex(0xff4f9a);
-      setVisualArmedState(true);
-    });
-    session.addEventListener("selectend", (event) => {
-      pressedTriggers.delete(event.inputSource.handedness);
-      solaceArmed = pressedTriggers.size > 0;
-      lastControllerY = null;
-      if (!solaceArmed) {
-        markerMat.color.setHex(0x94a3b8);
-        markerMat.emissive.setHex(0x334155);
-        halo.material.color.setHex(0x8c7bff);
-        setVisualArmedState(false);
-        socket.emit("solace-motion", { speed: 0, active: false });
-      }
-    });
 
     // Escena WebXR mínima para mantener la sesión inmersiva activa.
     // Keep the Quest's per-eye render cost low so trigger input stays responsive.
@@ -223,6 +199,26 @@ document.querySelector("#start").addEventListener("click", async () => {
     }
     await renderer.xr.setSession(session);
     const refSpace = await session.requestReferenceSpace("local-floor").catch(() => session.requestReferenceSpace("local"));
+    // Attach trigger callbacks only after every scene object they touch exists.
+    session.addEventListener("selectstart", (event) => {
+      const hand = event.inputSource.handedness;
+      if (hand !== "left" && hand !== "right") return;
+      pressedTriggers.add(hand);
+      solaceArmed = true;
+      lastControllerY = null;
+      previousPoseTime = 0;
+      setVisualArmedState(true);
+    });
+    session.addEventListener("selectend", (event) => {
+      pressedTriggers.delete(event.inputSource.handedness);
+      solaceArmed = pressedTriggers.size > 0;
+      lastControllerY = null;
+      previousPoseTime = 0;
+      if (!solaceArmed) {
+        setVisualArmedState(false);
+        socket.emit("solace-motion", { speed: 0, active: false });
+      }
+    });
     renderer.setAnimationLoop((time, frame) => {
       renderFrame++;
       hapticVisualIntensity *= 0.94;
@@ -249,9 +245,16 @@ document.querySelector("#start").addEventListener("click", async () => {
       if (renderFrame % 4 === 0) starField.rotation.y += 0.0005;
       renderer.render(scene, camera);
       if (!solaceArmed || !frame) return;
-      const source = session.inputSources.find((item) => pressedTriggers.has(item.handedness) && item.gripSpace);
+      const source = session.inputSources.find((item) => pressedTriggers.has(item.handedness) && (item.gripSpace || item.targetRaySpace));
       if (!source) return;
-      const pose = frame.getPose(source.gripSpace, refSpace);
+      const poseSpace = source.gripSpace || source.targetRaySpace;
+      let pose;
+      try {
+        pose = frame.getPose(poseSpace, refSpace);
+      } catch (error) {
+        console.warn("No se pudo leer la pose del mando WebXR:", error);
+        return;
+      }
       if (!pose) return;
       const y = pose.transform.position.y;
       markerGroup.position.set(0.25, Math.max(0.7, Math.min(1.4, y)), -0.8);
