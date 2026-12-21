@@ -42,6 +42,31 @@ const lovenseButton = document.querySelector("#lovense-link");
 const lovenseStatus = document.querySelector("#lovense-status");
 const lovenseQr = document.querySelector("#lovense-qr");
 const lovensePosition = document.querySelector("#lovense-position");
+let lastRemoteAction = "";
+let lastRemoteAt = 0;
+let remoteStopTimer = null;
+socket.on("solace-motion", (data) => {
+  if (!lovenseSocket?.connected || !lovenseToyId) return;
+  clearTimeout(remoteStopTimer);
+  if (!data.active || data.speed < 0.08) {
+    remoteStopTimer = setTimeout(() => {
+      if (lastRemoteAction !== "Stop") {
+        lovenseSocket.emit("basicapi_send_toy_command_ts", { command: "Function", action: "Stop", timeSec: 0, toy: lovenseToyId, apiVer: 1 });
+        lastRemoteAction = "Stop";
+      }
+    }, 500);
+    return;
+  }
+  const thrust = Math.max(1, Math.min(20, Math.round(data.speed * 20)));
+  const action = `Stroke:10-90,Thrusting:${thrust}`;
+  const now = performance.now();
+  if (action !== lastRemoteAction && now - lastRemoteAt >= 250) {
+    lovenseSocket.emit("basicapi_send_toy_command_ts", { command: "Function", action, timeSec: 0, toy: lovenseToyId, apiVer: 1 });
+    lastRemoteAction = action;
+    lastRemoteAt = now;
+    lovenseStatus.textContent = `Movimiento del Quest: empuje ${thrust}/20.`;
+  }
+});
 let lovenseSocket = null;
 let lovenseToyId = null;
 lovensePosition?.addEventListener("input", () => { document.querySelector("#lovense-position-value").textContent = `${lovensePosition.value}%`; });
