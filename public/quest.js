@@ -249,7 +249,9 @@ document.querySelector("#start").addEventListener("click", async () => {
       }
       // Three.js actualiza la pose del mando durante el frame de WebXR.
       const y = activeController.position.y;
-      markerGroup.position.set(0.25, Math.max(0.7, Math.min(1.4, y)), -0.8);
+      const clampedY = Math.max(0.7, Math.min(1.4, y));
+      markerGroup.position.set(0.25, clampedY, -0.8);
+      const position = Math.round(((clampedY - 0.7) / 0.7) * 100);
       if (lastControllerY !== null) {
         const dt = Math.max(0.001, (time - previousPoseTime) / 1000);
         const speed = Math.min(1, Math.abs(y - lastControllerY) / dt / 1.2);
@@ -261,8 +263,8 @@ document.querySelector("#start").addEventListener("click", async () => {
           markerMat.emissive.setHSL(hue, 0.85, 0.35);
           coreRail.material.color.setHSL(hue, 0.9, 0.62);
         }
-        if (time - lastMotionAt >= 250) {
-          if (socket.connected) socket.emit("solace-motion", { speed, active: true });
+        if (time - lastMotionAt >= 100) {
+          if (socket.connected) socket.emit("solace-motion", { speed, position, active: true });
           lastMotionAt = time;
         }
       } else lastMotionAt = time;

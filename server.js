@@ -129,7 +129,8 @@ io.on("connection", (socket) => {
   socket.on("solace-motion", (data) => {
     if (!socket.data.room || socket.data.role !== "quest" || !data || typeof data.speed !== "number") return;
     const speed = Math.max(0, Math.min(1, data.speed));
-    socket.to(socket.data.room).emit("solace-motion", { speed, active: data.active === true });
+    const position = Math.max(0, Math.min(100, Number(data.position) || 0));
+    socket.to(socket.data.room).emit("solace-motion", { speed, position, active: data.active === true });
   });
 
   socket.on("disconnect", () => {
