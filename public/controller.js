@@ -66,5 +66,12 @@ lovenseButton?.addEventListener("click", async () => {
 });
 
 document.querySelector("#lovense-stop")?.addEventListener("click", async () => {
-  lovenseStatus.textContent = "La parada remota estará disponible después de vincular Lovense.";
+  const uid = document.querySelector("#lovense-uid").value.trim();
+  lovenseStatus.textContent = "Enviando parada…";
+  try {
+    const response = await fetch("/api/lovense/command", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ uid, stop: true }) });
+    const data = await response.json();
+    if (!response.ok || !data.ok) throw new Error(data.error || data.message || "Lovense no confirmó la parada");
+    lovenseStatus.textContent = "Parada enviada a Lovense Remote.";
+  } catch (error) { lovenseStatus.textContent = `No se pudo detener: ${error.message}`; }
 });

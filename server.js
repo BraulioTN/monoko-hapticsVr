@@ -48,12 +48,14 @@ app.post("/api/lovense/command", async (req, res) => {
   const { uid, position } = req.body || {};
   if (!developerToken) return res.status(503).json({ error: "Lovense token is not configured." });
   if (typeof uid !== "string" || !lovenseUsers.has(uid)) return res.status(403).json({ error: "This user has not linked Lovense Remote." });
-  if (typeof position !== "number" || !Number.isFinite(position) || position < 0 || position > 100) return res.status(400).json({ error: "Position must be 0 to 100." });
+  const stop = req.body?.stop === true;
+  if (!stop && (typeof position !== "number" || !Number.isFinite(position) || position < 0 || position > 100)) return res.status(400).json({ error: "Position must be 0 to 100." });
   try {
     const result = await lovensePost("https://api.lovense-api.com/api/lan/v2/command", {
-      token: developerToken, uid, command: "Position", value: String(Math.round(position)), apiVer: 1
+      token: developerToken, uid, command: stop ? "Function" : "Position",
+      ...(stop ? { action: "Stop", timeSec: 0, apiVer: 1 } : { value: String(Math.round(position)), apiVer: 1 })
     });
-    res.json({ ok: result.code === 200, result: result.code });
+    res.json({ ok: result.code === 200, result: result.code, message: result.message });
   } catch (error) {
     res.status(502).json({ error: error.message });
   }
