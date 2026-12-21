@@ -58,6 +58,7 @@ lovenseButton?.addEventListener("click", async () => {
     lovenseQr.hidden = false;
     lovenseStatus.textContent = "Escanea este QR con Lovense Remote para vincular el juguete.";
   } catch (error) {
+    lovenseQr.removeAttribute("src");
     lovenseStatus.textContent = `No se pudo generar el QR: ${error.message}`;
   } finally {
     lovenseButton.disabled = false;
