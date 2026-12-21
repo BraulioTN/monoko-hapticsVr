@@ -100,8 +100,12 @@ lovenseButton?.addEventListener("click", async () => {
 document.querySelector("#lovense-send-position")?.addEventListener("click", async () => {
   if (!lovenseSocket?.connected) { lovenseStatus.textContent = "Conecta Lovense primero."; return; }
   if (!lovenseToyId) { lovenseStatus.textContent = "No se ha detectado el Solace Pro; vuelve a conectar Lovense."; return; }
-  lovenseSocket.emit("basicapi_send_toy_command_ts", { command: "Position", value: String(lovensePosition.value), toy: lovenseToyId, apiVer: 1 });
-  lovenseStatus.textContent = `Posición ${lovensePosition.value}% enviada por el socket Lovense.`;
+  const thrust = Math.max(1, Math.min(20, Math.round(Number(lovensePosition.value) * 20 / 100)));
+  lovenseSocket.emit("basicapi_send_toy_command_ts", {
+    command: "Function", action: `Stroke:10-90,Thrusting:${thrust}`, timeSec: 0,
+    toy: lovenseToyId, apiVer: 1
+  });
+  lovenseStatus.textContent = `Orden Function enviada: Thrusting ${thrust}/20, recorrido 10–90.`;
 });
 
 document.querySelector("#lovense-stop")?.addEventListener("click", async () => {
