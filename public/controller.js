@@ -41,6 +41,8 @@ document.querySelector("#stop-all").addEventListener("click", () => { setLock("l
 const lovenseButton = document.querySelector("#lovense-link");
 const lovenseStatus = document.querySelector("#lovense-status");
 const lovenseQr = document.querySelector("#lovense-qr");
+const lovensePosition = document.querySelector("#lovense-position");
+lovensePosition?.addEventListener("input", () => { document.querySelector("#lovense-position-value").textContent = `${lovensePosition.value}%`; });
 lovenseButton?.addEventListener("click", async () => {
   const uid = document.querySelector("#lovense-uid").value.trim();
   lovenseButton.disabled = true;
@@ -63,6 +65,17 @@ lovenseButton?.addEventListener("click", async () => {
   } finally {
     lovenseButton.disabled = false;
   }
+});
+
+document.querySelector("#lovense-send-position")?.addEventListener("click", async () => {
+  const uid = document.querySelector("#lovense-uid").value.trim();
+  lovenseStatus.textContent = "Enviando posición…";
+  try {
+    const response = await fetch("/api/lovense/command", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ uid, position: Number(lovensePosition.value) }) });
+    const data = await response.json();
+    if (!response.ok || !data.ok) throw new Error(data.error || data.message || "Lovense no confirmó la posición");
+    lovenseStatus.textContent = `Posición ${lovensePosition.value}% enviada.`;
+  } catch (error) { lovenseStatus.textContent = `No se pudo mover: ${error.message}`; }
 });
 
 document.querySelector("#lovense-stop")?.addEventListener("click", async () => {
