@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Monoko Haptics</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="/socket.io/socket.io.js"></script>
+</head>
+<body>
+  <main class="card">
+    <h1>Monoko Haptics</h1>
+    <p>Control remoto de vibración para Meta Quest 2</p>
+    <a class="secondary-button" href="/quest.html">Abrir receptor en Quest</a>
+    <label>Sala compartida
+      <input id="room" value="monoko-room" maxlength="32">
+    </label>
+    <label>Control
+      <select id="hand">
+        <option value="both">Ambos</option>
+        <option value="left">Izquierdo</option>
+        <option value="right">Derecho</option>
+      </select>
+    </label>
+    <label>Intensidad: <b id="amount">80%</b>
+      <input id="intensity" type="range" min="1" max="100" value="80">
+    </label>
+    <label>Duración
+      <select id="duration">
+        <option value="150">150 ms</option>
+        <option value="300" selected>300 ms</option>
+        <option value="600">600 ms</option>
+        <option value="1000">1 segundo</option>
+      </select>
+    </label>
+    <button id="pulse">Vibrar</button>
+    <p id="status">Conectando…</p>
+    <small>La otra persona debe abrir la misma sala en el Quest y activar la experiencia.</small>
+  </main>
+  <script src="controller.js"></script>
+</body>
+</html>
