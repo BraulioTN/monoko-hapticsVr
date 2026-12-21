@@ -42,7 +42,7 @@ const lovenseButton = document.querySelector("#lovense-link");
 const lovenseStatus = document.querySelector("#lovense-status");
 const lovenseQr = document.querySelector("#lovense-qr");
 const lovensePosition = document.querySelector("#lovense-position");
-let lastRemotePosition = null;
+let lastRemoteAction = "";
 let lastRemoteAt = 0;
 socket.on("solace-motion", (data) => {
   if (!lovenseSocket?.connected || !lovenseToyId) {
@@ -52,25 +52,27 @@ socket.on("solace-motion", (data) => {
     return;
   }
   if (!data.active) {
-    if (lastRemotePosition !== null) {
+    if (lastRemoteAction !== "Stop") {
       lovenseSocket.emit("basicapi_send_toy_command_ts", { command: "Function", action: "Stop", timeSec: 0, toy: lovenseToyId, apiVer: 1 });
       lovenseStatus.textContent = "Gatillo suelto: movimiento detenido.";
     }
-    lastRemotePosition = null;
+    lastRemoteAction = "Stop";
     return;
   }
-  const position = Math.max(0, Math.min(100, Math.round(Number(data.position) || 0)));
+  const position = Math.max(0, Math.min(100, Math.round(Number(data.position) || 50)));
+  const center = Math.max(10, Math.min(90, position));
+  const strokeMin = center - 10;
+  const strokeMax = center + 10;
+  const thrust = Math.max(1, Math.min(20, Math.round(Math.max(0.04, Number(data.speed) || 0) * 20)));
+  const action = `Stroke:${strokeMin}-${strokeMax},Thrusting:${thrust}`;
   const now = performance.now();
-  if (position === lastRemotePosition || now - lastRemoteAt < 100) return;
-  if (lovenseSocket.connected) {
-    // Position is a Solace Pro real-time command; the string value is required by Lovense.
-    lovenseSocket.emit("basicapi_send_toy_command_ts", {
-      command: "Position", value: String(position), toy: lovenseToyId, apiVer: 1
-    });
-    lastRemotePosition = position;
-    lastRemoteAt = now;
-    lovenseStatus.textContent = `Posición del Solace siguiendo el mando: ${position}%.`;
-  }
+  if (action === lastRemoteAction || now - lastRemoteAt < 150) return;
+  lovenseSocket.emit("basicapi_send_toy_command_ts", {
+    command: "Function", action, timeSec: 0, stopPrevious: 1, toy: lovenseToyId, apiVer: 1
+  });
+  lastRemoteAction = action;
+  lastRemoteAt = now;
+  lovenseStatus.textContent = `Mando: ${position}%; recorrido ${strokeMin}–${strokeMax}; velocidad ${thrust}/20.`;
 });
 let lovenseSocket = null;
 let lovenseToyId = null;
@@ -120,7 +122,7 @@ lovenseButton?.addEventListener("click", async () => {
     });
     lovenseSocket.on("disconnect", (reason) => {
       lovenseToyId = null;
-      lastRemotePosition = null;
+      lastRemoteAction = "";
       lovenseStatus.textContent = `Lovense se desconectó (${reason}); intentando reconectar…`;
     });
     lovenseSocket.io.on("reconnect_attempt", (attempt) => {
