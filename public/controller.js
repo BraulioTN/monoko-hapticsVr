@@ -37,3 +37,33 @@ document.querySelectorAll(".hold-button").forEach((button) => {
 });
 document.querySelectorAll(".lock-button").forEach((button) => button.addEventListener("click", () => setLock(button.dataset.hand, !locked[button.dataset.hand])));
 document.querySelector("#stop-all").addEventListener("click", () => { setLock("left", false); setLock("right", false); send("both", "stop"); });
+
+const lovenseButton = document.querySelector("#lovense-link");
+const lovenseStatus = document.querySelector("#lovense-status");
+const lovenseQr = document.querySelector("#lovense-qr");
+lovenseButton?.addEventListener("click", async () => {
+  const uid = document.querySelector("#lovense-uid").value.trim();
+  lovenseButton.disabled = true;
+  lovenseQr.hidden = true;
+  lovenseStatus.textContent = "Solicitando QR a Lovense…";
+  try {
+    const response = await fetch("/api/lovense/qr", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ uid })
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || `Error HTTP ${response.status}`);
+    lovenseQr.src = data.qr;
+    lovenseQr.hidden = false;
+    lovenseStatus.textContent = "Escanea este QR con Lovense Remote para vincular el juguete.";
+  } catch (error) {
+    lovenseStatus.textContent = `No se pudo generar el QR: ${error.message}`;
+  } finally {
+    lovenseButton.disabled = false;
+  }
+});
+
+document.querySelector("#lovense-stop")?.addEventListener("click", async () => {
+  lovenseStatus.textContent = "La parada remota estará disponible después de vincular Lovense.";
+});
