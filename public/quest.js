@@ -3,7 +3,8 @@ const diagnostics = document.querySelector("#diagnostics");
 let session = null;
 let scene, camera, renderer;
 let solaceArmed = false;
-const pressedTriggers = new Set();
+let activeController = null;
+const pressedControllers = new Set();
 let lastControllerY = null;
 let lastMotionAt = 0;
 let previousPoseTime = 0;
@@ -195,30 +196,28 @@ document.querySelector("#start").addEventListener("click", async () => {
       controllerRing.position.set(0, 0.015, -0.055);
       controllerRing.rotation.x = Math.PI / 3;
       model.add(controllerRing);
+      model.addEventListener("selectstart", () => {
+        pressedControllers.add(model);
+        activeController = model;
+        solaceArmed = true;
+        lastControllerY = null;
+        previousPoseTime = 0;
+        setVisualArmedState(true);
+      });
+      model.addEventListener("selectend", () => {
+        pressedControllers.delete(model);
+        activeController = Array.from(pressedControllers).pop() || null;
+        solaceArmed = Boolean(activeController);
+        lastControllerY = null;
+        previousPoseTime = 0;
+        if (!solaceArmed) {
+          setVisualArmedState(false);
+          if (socket.connected) socket.emit("solace-motion", { speed: 0, active: false });
+        }
+      });
       scene.add(model);
     }
     await renderer.xr.setSession(session);
-    const refSpace = await session.requestReferenceSpace("local-floor").catch(() => session.requestReferenceSpace("local"));
-    // Attach trigger callbacks only after every scene object they touch exists.
-    session.addEventListener("selectstart", (event) => {
-      const hand = event.inputSource.handedness;
-      if (hand !== "left" && hand !== "right") return;
-      pressedTriggers.add(hand);
-      solaceArmed = true;
-      lastControllerY = null;
-      previousPoseTime = 0;
-      setVisualArmedState(true);
-    });
-    session.addEventListener("selectend", (event) => {
-      pressedTriggers.delete(event.inputSource.handedness);
-      solaceArmed = pressedTriggers.size > 0;
-      lastControllerY = null;
-      previousPoseTime = 0;
-      if (!solaceArmed) {
-        setVisualArmedState(false);
-        socket.emit("solace-motion", { speed: 0, active: false });
-      }
-    });
     renderer.setAnimationLoop((time, frame) => {
       renderFrame++;
       hapticVisualIntensity *= 0.94;
@@ -244,19 +243,12 @@ document.querySelector("#start").addEventListener("click", async () => {
       marker.scale.setScalar(1 + energyLevel * 0.24);
       if (renderFrame % 4 === 0) starField.rotation.y += 0.0005;
       renderer.render(scene, camera);
-      if (!solaceArmed || !frame) return;
-      const source = session.inputSources.find((item) => pressedTriggers.has(item.handedness) && (item.gripSpace || item.targetRaySpace));
-      if (!source) return;
-      const poseSpace = source.gripSpace || source.targetRaySpace;
-      let pose;
-      try {
-        pose = frame.getPose(poseSpace, refSpace);
-      } catch (error) {
-        console.warn("No se pudo leer la pose del mando WebXR:", error);
+      if (!activeController || !activeController.visible) {
+        smoothedSpeed *= 0.92;
         return;
       }
-      if (!pose) return;
-      const y = pose.transform.position.y;
+      // Three.js actualiza la pose del mando durante el frame de WebXR.
+      const y = activeController.position.y;
       markerGroup.position.set(0.25, Math.max(0.7, Math.min(1.4, y)), -0.8);
       if (lastControllerY !== null) {
         const dt = Math.max(0.001, (time - previousPoseTime) / 1000);
@@ -270,7 +262,7 @@ document.querySelector("#start").addEventListener("click", async () => {
           coreRail.material.color.setHSL(hue, 0.9, 0.62);
         }
         if (time - lastMotionAt >= 250) {
-          socket.emit("solace-motion", { speed, active: true });
+          if (socket.connected) socket.emit("solace-motion", { speed, active: true });
           lastMotionAt = time;
         }
       } else lastMotionAt = time;
@@ -284,8 +276,9 @@ document.querySelector("#start").addEventListener("click", async () => {
     inspectInputs();
     session.addEventListener("end", () => {
       solaceArmed = false;
-      pressedTriggers.clear();
-      socket.emit("solace-motion", { speed: 0, active: false });
+      pressedControllers.clear();
+      activeController = null;
+      if (socket.connected) socket.emit("solace-motion", { speed: 0, active: false });
       session = null;
       renderer.setAnimationLoop(null);
       renderer.domElement.remove();
