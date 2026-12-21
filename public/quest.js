@@ -9,7 +9,11 @@ let lastMotionAt = 0;
 let previousPoseTime = 0;
 let renderFrame = 0;
 let hapticVisualIntensity = 0;
+let smoothedSpeed = 0;
 const socket = io();
+function setSafeStatus(message) {
+  if (!session) status.textContent = message;
+}
 diagnostics.textContent = `Origen seguro: ${window.isSecureContext ? "sí" : "no"}\nnavigator.xr: ${navigator.xr ? "disponible" : "no disponible"}\n`;
 
 function inspectInputs() {
@@ -74,8 +78,8 @@ function startHold(data) {
   }
 }
 
-socket.on("connect", () => status.textContent = "Servidor conectado. Inicia WebXR para habilitar los controles.");
-socket.on("disconnect", () => status.textContent = "Conexión perdida con el servidor.");
+socket.on("connect", () => setSafeStatus("Servidor conectado. Inicia WebXR para habilitar los controles."));
+socket.on("disconnect", () => setSafeStatus("Conexión perdida con el servidor."));
 
 socket.on("haptic", (data) => {
   if (!session) return;
@@ -91,7 +95,7 @@ socket.on("haptic", (data) => {
     else { found = pulseSource(source, data.intensity, data.duration) || found; hapticVisualIntensity = Math.max(hapticVisualIntensity, data.intensity); }
   }
   if (!found && data.action !== "stop") {
-    status.textContent = "Orden recibida, pero el navegador no expone hápticos compatibles.";
+    setSafeStatus("Orden recibida, pero el navegador no expone hápticos compatibles.");
   }
 });
 
@@ -114,15 +118,21 @@ document.querySelector("#start").addEventListener("click", async () => {
       solaceArmed = true;
       lastControllerY = null;
       previousPoseTime = 0;
-      status.textContent = `Gatillo ${hand === "left" ? "izquierdo" : "derecho"} mantenido: mueve el mando arriba y abajo.`;
+      markerMat.color.setHex(0xff4f9a);
+      markerMat.emissive.setHex(0xbe185d);
+      halo.material.color.setHex(0xff4f9a);
+      setVisualArmedState(true);
     });
     session.addEventListener("selectend", (event) => {
       pressedTriggers.delete(event.inputSource.handedness);
       solaceArmed = pressedTriggers.size > 0;
       lastControllerY = null;
       if (!solaceArmed) {
+        markerMat.color.setHex(0x94a3b8);
+        markerMat.emissive.setHex(0x334155);
+        halo.material.color.setHex(0x8c7bff);
+        setVisualArmedState(false);
         socket.emit("solace-motion", { speed: 0, active: false });
-        status.textContent = "Gatillo suelto. Solace detenido.";
       }
     });
 
@@ -133,9 +143,15 @@ document.querySelector("#start").addEventListener("click", async () => {
     document.body.appendChild(renderer.domElement);
     scene = new THREE.Scene();
     scene.background = new THREE.Color(0x090b16);
-    scene.fog = new THREE.FogExp2(0x090b16, 0.12);
+    scene.fog = new THREE.FogExp2(0x090b16, 0.11);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
     camera = new THREE.PerspectiveCamera();
     scene.add(new THREE.HemisphereLight(0xdbeafe, 0x1e1b4b, 1.5));
+    const accentLight = new THREE.DirectionalLight(0xc7d2fe, 0.8);
+    accentLight.position.set(1.5, 3, 2);
+    scene.add(accentLight);
     const particleCount = 40;
     const particlePositions = new Float32Array(particleCount * 3);
     const particleVelocity = Array.from({ length: particleCount }, () => new THREE.Vector3());
@@ -146,11 +162,32 @@ document.querySelector("#start").addEventListener("click", async () => {
     scene.add(new THREE.Points(particleGeometry, particleMaterial));
     const grid = new THREE.GridHelper(8, 24, 0x5149a5, 0x252344);
     grid.material.transparent = true; grid.material.opacity = 0.28; scene.add(grid);
+    const platform = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.46, 48), new THREE.MeshBasicMaterial({ color: 0x818cf8, side: THREE.DoubleSide, transparent: true, opacity: 0.55 }));
+    platform.rotation.x = -Math.PI / 2; platform.position.y = 0.01; scene.add(platform);
+    const innerPlatform = new THREE.Mesh(new THREE.RingGeometry(0.34, 0.355, 48), new THREE.MeshBasicMaterial({ color: 0xf472b6, side: THREE.DoubleSide, transparent: true, opacity: 0.3 }));
+    innerPlatform.rotation.x = -Math.PI / 2; innerPlatform.position.y = 0.012; scene.add(innerPlatform);
+    const starCount = 180;
+    const starPositions = new Float32Array(starCount * 3);
+    for (let i = 0; i < starCount; i++) {
+      const radius = 4.5 + Math.random() * 5.5;
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.random() * Math.PI * 0.55;
+      starPositions[i * 3] = radius * Math.sin(phi) * Math.cos(theta);
+      starPositions[i * 3 + 1] = 0.3 + radius * Math.cos(phi);
+      starPositions[i * 3 + 2] = radius * Math.sin(phi) * Math.sin(theta);
+    }
+    const starGeometry = new THREE.BufferGeometry();
+    starGeometry.setAttribute("position", new THREE.BufferAttribute(starPositions, 3));
+    const starField = new THREE.Points(starGeometry, new THREE.PointsMaterial({ color: 0xc7d2fe, size: 0.025, transparent: true, opacity: 0.55, depthWrite: false }));
+    scene.add(starField);
     const guide = new THREE.Group();
     guide.position.set(0.25, 0, -0.8);
-    const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.7, 16), new THREE.MeshBasicMaterial({ color: 0x8c7bff }));
+    const railMaterial = new THREE.MeshPhysicalMaterial({ color: 0x818cf8, transparent: true, opacity: 0.22, roughness: 0.1, metalness: 0.1, clearcoat: 1 });
+    const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.7, 24), railMaterial);
     rail.position.y = 1.05;
     guide.add(rail);
+    const coreRail = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.7, 16), new THREE.MeshBasicMaterial({ color: 0xa5b4fc }));
+    coreRail.position.y = 1.05; guide.add(coreRail);
     const capGeo = new THREE.SphereGeometry(0.045, 18, 18);
     const capMat = new THREE.MeshBasicMaterial({ color: 0x8c7bff });
     const lowCap = new THREE.Mesh(capGeo, capMat); lowCap.position.y = 0.7; guide.add(lowCap);
@@ -158,16 +195,36 @@ document.querySelector("#start").addEventListener("click", async () => {
     const markerGroup = new THREE.Group(); markerGroup.position.set(0.25, 1.05, -0.8); scene.add(markerGroup);
     const markerMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, emissive: 0x334155, emissiveIntensity: 0.8 });
     const marker = new THREE.Mesh(new THREE.SphereGeometry(0.055, 24, 24), markerMat); markerGroup.add(marker);
+    markerMat.roughness = 0.2;
+    markerMat.metalness = 0.25;
     const halo = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.006, 12, 28), new THREE.MeshBasicMaterial({ color: 0x8c7bff }));
     halo.rotation.x = Math.PI / 2; markerGroup.add(halo);
+    const outerHalo = new THREE.Mesh(new THREE.TorusGeometry(0.095, 0.003, 10, 32), new THREE.MeshBasicMaterial({ color: 0xc084fc, transparent: true, opacity: 0.6 }));
+    outerHalo.rotation.y = Math.PI / 3; markerGroup.add(outerHalo);
+    const markerLight = new THREE.PointLight(0x818cf8, 0.6, 1.1);
+    markerGroup.add(markerLight);
+    function setVisualArmedState(armed) {
+      markerMat.color.setHex(armed ? 0xff4f9a : 0x94a3b8);
+      markerMat.emissive.setHex(armed ? 0xdb2777 : 0x334155);
+      markerMat.emissiveIntensity = armed ? 1.1 : 0.8;
+      halo.material.color.setHex(armed ? 0xf472b6 : 0x8c7bff);
+      outerHalo.material.color.setHex(armed ? 0x38bdf8 : 0xc084fc);
+      coreRail.material.color.setHex(armed ? 0xf472b6 : 0xa5b4fc);
+      markerLight.color.setHex(armed ? 0xff4f9a : 0x818cf8);
+      markerLight.intensity = armed ? 1.25 : 0.6;
+    }
     const tickGeo = new THREE.TorusGeometry(0.032, 0.003, 8, 20);
     for (const y of [0.875, 1.05, 1.225]) { const tick = new THREE.Mesh(tickGeo, new THREE.MeshBasicMaterial({ color: 0xb4b8ff })); tick.rotation.x = Math.PI / 2; tick.position.y = y; guide.add(tick); }
     scene.add(guide);
     const controllerModels = [renderer.xr.getController(0), renderer.xr.getController(1)];
     for (const model of controllerModels) {
-      const grip = new THREE.Mesh(new THREE.CapsuleGeometry(0.035, 0.13, 4, 10), new THREE.MeshStandardMaterial({ color: 0xdddfff, metalness: 0.15, roughness: 0.4 }));
+      const grip = new THREE.Mesh(new THREE.CapsuleGeometry(0.025, 0.11, 6, 12), new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.45, roughness: 0.3 }));
       grip.rotation.x = Math.PI / 2;
       model.add(grip);
+      const controllerRing = new THREE.Mesh(new THREE.TorusGeometry(0.042, 0.004, 10, 24), new THREE.MeshStandardMaterial({ color: 0xa5b4fc, emissive: 0x6366f1, emissiveIntensity: 0.75 }));
+      controllerRing.position.set(0, 0.015, -0.055);
+      controllerRing.rotation.x = Math.PI / 3;
+      model.add(controllerRing);
       scene.add(model);
     }
     renderer.xr.setSession(session);
@@ -175,6 +232,7 @@ document.querySelector("#start").addEventListener("click", async () => {
     renderer.setAnimationLoop((time, frame) => {
       renderFrame++;
       hapticVisualIntensity *= 0.94;
+      const energyLevel = Math.max(smoothedSpeed, hapticVisualIntensity);
       particleMaterial.opacity = Math.min(0.95, hapticVisualIntensity * 1.25);
       particleMaterial.size = 0.018 + hapticVisualIntensity * 0.03;
       const positions = particleGeometry.attributes.position.array;
@@ -191,7 +249,10 @@ document.querySelector("#start").addEventListener("click", async () => {
         }
       }
       if (renderFrame % 4 === 0) particleGeometry.attributes.position.needsUpdate = true;
-      halo.rotation.z += 0.02;
+      halo.rotation.z += 0.02 + energyLevel * 0.12;
+      outerHalo.rotation.x -= 0.015 + energyLevel * 0.08;
+      marker.scale.setScalar(1 + energyLevel * 0.24);
+      starField.rotation.y += 0.00012;
       renderer.render(scene, camera);
       if (!solaceArmed || !frame) return;
       const source = session.inputSources.find((item) => pressedTriggers.has(item.handedness) && item.gripSpace);
@@ -203,6 +264,13 @@ document.querySelector("#start").addEventListener("click", async () => {
       if (lastControllerY !== null) {
         const dt = Math.max(0.001, (time - previousPoseTime) / 1000);
         const speed = Math.min(1, Math.abs(y - lastControllerY) / dt / 1.2);
+        smoothedSpeed = smoothedSpeed * 0.72 + speed * 0.28;
+        hapticVisualIntensity = Math.max(hapticVisualIntensity, smoothedSpeed * 0.72);
+        const hue = 0.92 - smoothedSpeed * 0.42;
+        markerMat.color.setHSL(hue, 0.92, 0.6);
+        markerMat.emissive.setHSL(hue, 0.85, 0.35);
+        markerLight.color.setHSL(hue, 0.9, 0.6);
+        coreRail.material.color.setHSL(hue, 0.9, 0.62);
         if (time - lastMotionAt >= 250) {
           socket.emit("solace-motion", { speed, active: true });
           lastMotionAt = time;
