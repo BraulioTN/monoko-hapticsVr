@@ -17,11 +17,36 @@ socket.on("peer-status", (peer) => {
 room.addEventListener("change", () => {
   socket.emit("join", room.value.trim());
 });
-document.querySelector("#pulse").addEventListener("click", () => {
+const pulseButton = document.querySelector("#pulse");
+let holding = false;
+function sendHold(action) {
   socket.emit("haptic", {
+    action,
     hand: document.querySelector("#hand").value,
     intensity: Number(intensity.value) / 100,
-    duration: Number(document.querySelector("#duration").value)
+    duration: 250
   });
-  status.textContent = "Orden de vibración enviada.";
+  status.textContent = action === "start" ? "Vibración mantenida… suelta para detener." : "Vibración detenida.";
+}
+function beginHold(event) {
+  if (holding || !socket.connected) return;
+  holding = true;
+  event.preventDefault();
+  sendHold("start");
+}
+function endHold() {
+  if (!holding) return;
+  holding = false;
+  sendHold("stop");
+}
+pulseButton.addEventListener("pointerdown", beginHold);
+window.addEventListener("pointerup", endHold);
+window.addEventListener("pointercancel", endHold);
+pulseButton.addEventListener("pointerleave", endHold);
+pulseButton.addEventListener("keydown", (event) => {
+  if ((event.key === " " || event.key === "Enter") && !event.repeat) beginHold(event);
 });
+pulseButton.addEventListener("keyup", (event) => {
+  if (event.key === " " || event.key === "Enter") endHold();
+});
+window.addEventListener("blur", endHold);

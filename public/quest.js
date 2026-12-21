@@ -45,6 +45,24 @@ function stopSource(source) {
   }
 }
 
+let holdTimer = null;
+let holdSources = [];
+function stopHold() {
+  if (holdTimer) clearInterval(holdTimer);
+  holdTimer = null;
+  for (const source of holdSources) stopSource(source);
+  holdSources = [];
+}
+
+function startHold(data) {
+  stopHold();
+  holdSources = session.inputSources.filter((source) => source.gamepad &&
+    (data.hand === "both" || source.handedness === data.hand));
+  const pulse = () => holdSources.forEach((source) => pulseSource(source, data.intensity, 250));
+  pulse();
+  holdTimer = setInterval(pulse, 200);
+}
+
 socket.on("connect", () => status.textContent = "Servidor conectado. Inicia WebXR para habilitar los controles.");
 socket.on("disconnect", () => status.textContent = "Conexión perdida con el servidor.");
 
@@ -57,7 +75,8 @@ socket.on("haptic", (data) => {
       (data.hand === "left" && source.handedness === "left") ||
       (data.hand === "right" && source.handedness === "right");
     if (!matches) continue;
-    if (data.action === "stop") stopSource(source);
+    if (data.action === "stop") { stopHold(); stopSource(source); }
+    else if (data.action === "start") startHold(data);
     else found = pulseSource(source, data.intensity, data.duration) || found;
   }
   if (!found && data.action !== "stop") {

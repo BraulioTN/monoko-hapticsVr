@@ -36,7 +36,7 @@ io.on("connection", (socket) => {
       hand: data.hand,
       intensity: Math.max(0, Math.min(1, Number(data.intensity) || 0)),
       duration: Math.max(50, Math.min(2000, Number(data.duration) || 250)),
-      action: data.action === "stop" ? "stop" : "pulse"
+      action: ["stop", "start", "pulse"].includes(data.action) ? data.action : "pulse"
     });
   });
 
