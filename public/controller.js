@@ -1,4 +1,4 @@
-const socket = io();
+const socket = window.monokoIo();
 const room = document.querySelector("#room");
 const status = document.querySelector("#status");
 const intensity = document.querySelector("#intensity");
@@ -42,6 +42,7 @@ const lovenseButton = document.querySelector("#lovense-link");
 const lovenseStatus = document.querySelector("#lovense-status");
 const lovenseQr = document.querySelector("#lovense-qr");
 const lovensePosition = document.querySelector("#lovense-position");
+let lovenseSocket = null;
 lovensePosition?.addEventListener("input", () => { document.querySelector("#lovense-position-value").textContent = `${lovensePosition.value}%`; });
 lovenseButton?.addEventListener("click", async () => {
   const uid = document.querySelector("#lovense-uid").value.trim();
@@ -49,16 +50,41 @@ lovenseButton?.addEventListener("click", async () => {
   lovenseQr.hidden = true;
   lovenseStatus.textContent = "Solicitando QR a Lovense…";
   try {
-    const response = await fetch("/api/lovense/qr", {
+    const response = await fetch("/api/lovense/socket-auth", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ uid })
     });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || `Error HTTP ${response.status}`);
-    lovenseQr.src = data.qr;
-    lovenseQr.hidden = false;
-    lovenseStatus.textContent = "Escanea este QR con Lovense Remote para vincular el juguete.";
+    const socketInfoResponse = await fetch("https://api.lovense-api.com/api/basicApi/getSocketUrl", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ platform: data.platform, authToken: data.authToken })
+    });
+    const socketInfo = await socketInfoResponse.json();
+    if (!socketInfoResponse.ok || socketInfo.code !== 0 || !socketInfo.data?.socketIoUrl) throw new Error(socketInfo.message || "Lovense socket URL unavailable.");
+    lovenseSocket?.disconnect();
+    lovenseSocket = window.io(socketInfo.data.socketIoUrl, { path: socketInfo.data.socketIoPath, transports: ["websocket"] });
+    lovenseSocket.on("connect", () => {
+      const ackId = `monoko-${Date.now()}`;
+      const onQr = (raw) => {
+        let result;
+        try { result = typeof raw === "string" ? JSON.parse(raw) : raw; } catch { return; }
+        if (result?.data?.ackId !== ackId || !result.data.qrcodeUrl) return;
+        lovenseQr.src = result.data.qrcodeUrl;
+        lovenseQr.hidden = false;
+        lovenseStatus.textContent = "Escanea este QR con Lovense Remote. Esperando conexión…";
+      };
+      lovenseSocket.on("basicapi_get_qrcode_tc", onQr);
+      lovenseSocket.emit("basicapi_get_qrcode_ts", { ackId });
+    });
+    lovenseSocket.on("basicapi_update_device_info_tc", (raw) => {
+      let info; try { info = typeof raw === "string" ? JSON.parse(raw) : raw; } catch { return; }
+      const toy = info?.toyList?.find((item) => item.connected);
+      if (info?.online && toy) lovenseStatus.textContent = `Lovense conectado: ${toy.nickname || toy.name}.`;
+    });
+    lovenseSocket.on("connect_error", (error) => { lovenseStatus.textContent = `Socket Lovense: ${error.message}`; });
+    lovenseStatus.textContent = "Autorizando conexión segura con Lovense…";
   } catch (error) {
     lovenseQr.removeAttribute("src");
     lovenseStatus.textContent = `No se pudo generar el QR: ${error.message}`;
@@ -68,23 +94,13 @@ lovenseButton?.addEventListener("click", async () => {
 });
 
 document.querySelector("#lovense-send-position")?.addEventListener("click", async () => {
-  const uid = document.querySelector("#lovense-uid").value.trim();
-  lovenseStatus.textContent = "Enviando posición…";
-  try {
-    const response = await fetch("/api/lovense/command", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ uid, position: Number(lovensePosition.value) }) });
-    const data = await response.json();
-    if (!response.ok || !data.ok) throw new Error(data.error || data.message || "Lovense no confirmó la posición");
-    lovenseStatus.textContent = `Posición ${lovensePosition.value}% enviada.`;
-  } catch (error) { lovenseStatus.textContent = `No se pudo mover: ${error.message}`; }
+  if (!lovenseSocket?.connected) { lovenseStatus.textContent = "Conecta Lovense primero."; return; }
+  lovenseSocket.emit("basicapi_send_toy_command_ts", { command: "Position", value: String(lovensePosition.value), apiVer: 1 });
+  lovenseStatus.textContent = `Posición ${lovensePosition.value}% enviada por el socket Lovense.`;
 });
 
 document.querySelector("#lovense-stop")?.addEventListener("click", async () => {
-  const uid = document.querySelector("#lovense-uid").value.trim();
-  lovenseStatus.textContent = "Enviando parada…";
-  try {
-    const response = await fetch("/api/lovense/command", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ uid, stop: true }) });
-    const data = await response.json();
-    if (!response.ok || !data.ok) throw new Error(data.error || data.message || "Lovense no confirmó la parada");
-    lovenseStatus.textContent = "Parada enviada a Lovense Remote.";
-  } catch (error) { lovenseStatus.textContent = `No se pudo detener: ${error.message}`; }
+  if (!lovenseSocket?.connected) { lovenseStatus.textContent = "Conecta Lovense primero."; return; }
+  lovenseSocket.emit("basicapi_send_toy_command_ts", { command: "Function", action: "Stop", timeSec: 0, apiVer: 1 });
+  lovenseStatus.textContent = "Orden de parada enviada por el socket Lovense.";
 });

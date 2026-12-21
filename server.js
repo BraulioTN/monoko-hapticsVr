@@ -43,6 +43,21 @@ app.post("/api/lovense/qr", async (req, res) => {
   }
 });
 
+app.post("/api/lovense/socket-auth", async (req, res) => {
+  const token = process.env.LOVENSE_DEVELOPER_TOKEN;
+  const uid = String(req.body?.uid || "").trim();
+  if (!token) return res.status(503).json({ error: "Lovense token is not configured." });
+  if (!/^[a-zA-Z0-9_-]{3,40}$/.test(uid)) return res.status(400).json({ error: "Invalid user ID." });
+  try {
+    const result = await lovensePost("https://api.lovense-api.com/api/basicApi/getToken", {
+      token, uid, uname: "Monoko user",
+      utoken: crypto.createHmac("sha256", process.env.LOVENSE_DEVELOPER_KEY || token).update(uid).digest("hex")
+    });
+    if (result.code !== 0 || !result.data?.authToken) throw new Error(result.message || "Lovense auth token was not returned.");
+    res.json({ authToken: result.data.authToken, platform: platformName });
+  } catch (error) { res.status(502).json({ error: error.message }); }
+});
+
 app.post("/api/lovense/command", async (req, res) => {
   const developerToken = process.env.LOVENSE_DEVELOPER_TOKEN;
   const { uid, position } = req.body || {};
