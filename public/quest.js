@@ -137,22 +137,20 @@ document.querySelector("#start").addEventListener("click", async () => {
     });
 
     // Escena WebXR mínima para mantener la sesión inmersiva activa.
-    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    // Keep the Quest's per-eye render cost low so trigger input stays responsive.
+    renderer = new THREE.WebGLRenderer({ antialias: false, alpha: false, powerPreference: "high-performance" });
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.xr.enabled = true;
     document.body.appendChild(renderer.domElement);
     scene = new THREE.Scene();
     scene.background = new THREE.Color(0x090b16);
     scene.fog = new THREE.FogExp2(0x090b16, 0.11);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    renderer.setPixelRatio(1);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.15;
     camera = new THREE.PerspectiveCamera();
     scene.add(new THREE.HemisphereLight(0xdbeafe, 0x1e1b4b, 1.5));
-    const accentLight = new THREE.DirectionalLight(0xc7d2fe, 0.8);
-    accentLight.position.set(1.5, 3, 2);
-    scene.add(accentLight);
-    const particleCount = 40;
+    const particleCount = 24;
     const particlePositions = new Float32Array(particleCount * 3);
     const particleVelocity = Array.from({ length: particleCount }, () => new THREE.Vector3());
     for (let i = 0; i < particleCount; i++) particlePositions[i * 3 + 1] = -100;
@@ -182,7 +180,7 @@ document.querySelector("#start").addEventListener("click", async () => {
     scene.add(starField);
     const guide = new THREE.Group();
     guide.position.set(0.25, 0, -0.8);
-    const railMaterial = new THREE.MeshPhysicalMaterial({ color: 0x818cf8, transparent: true, opacity: 0.22, roughness: 0.1, metalness: 0.1, clearcoat: 1 });
+    const railMaterial = new THREE.MeshBasicMaterial({ color: 0x818cf8, transparent: true, opacity: 0.2 });
     const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.7, 24), railMaterial);
     rail.position.y = 1.05;
     guide.add(rail);
@@ -201,8 +199,6 @@ document.querySelector("#start").addEventListener("click", async () => {
     halo.rotation.x = Math.PI / 2; markerGroup.add(halo);
     const outerHalo = new THREE.Mesh(new THREE.TorusGeometry(0.095, 0.003, 10, 32), new THREE.MeshBasicMaterial({ color: 0xc084fc, transparent: true, opacity: 0.6 }));
     outerHalo.rotation.y = Math.PI / 3; markerGroup.add(outerHalo);
-    const markerLight = new THREE.PointLight(0x818cf8, 0.6, 1.1);
-    markerGroup.add(markerLight);
     function setVisualArmedState(armed) {
       markerMat.color.setHex(armed ? 0xff4f9a : 0x94a3b8);
       markerMat.emissive.setHex(armed ? 0xdb2777 : 0x334155);
@@ -210,8 +206,6 @@ document.querySelector("#start").addEventListener("click", async () => {
       halo.material.color.setHex(armed ? 0xf472b6 : 0x8c7bff);
       outerHalo.material.color.setHex(armed ? 0x38bdf8 : 0xc084fc);
       coreRail.material.color.setHex(armed ? 0xf472b6 : 0xa5b4fc);
-      markerLight.color.setHex(armed ? 0xff4f9a : 0x818cf8);
-      markerLight.intensity = armed ? 1.25 : 0.6;
     }
     const tickGeo = new THREE.TorusGeometry(0.032, 0.003, 8, 20);
     for (const y of [0.875, 1.05, 1.225]) { const tick = new THREE.Mesh(tickGeo, new THREE.MeshBasicMaterial({ color: 0xb4b8ff })); tick.rotation.x = Math.PI / 2; tick.position.y = y; guide.add(tick); }
@@ -227,7 +221,7 @@ document.querySelector("#start").addEventListener("click", async () => {
       model.add(controllerRing);
       scene.add(model);
     }
-    renderer.xr.setSession(session);
+    await renderer.xr.setSession(session);
     const refSpace = await session.requestReferenceSpace("local-floor").catch(() => session.requestReferenceSpace("local"));
     renderer.setAnimationLoop((time, frame) => {
       renderFrame++;
@@ -252,7 +246,7 @@ document.querySelector("#start").addEventListener("click", async () => {
       halo.rotation.z += 0.02 + energyLevel * 0.12;
       outerHalo.rotation.x -= 0.015 + energyLevel * 0.08;
       marker.scale.setScalar(1 + energyLevel * 0.24);
-      starField.rotation.y += 0.00012;
+      if (renderFrame % 4 === 0) starField.rotation.y += 0.0005;
       renderer.render(scene, camera);
       if (!solaceArmed || !frame) return;
       const source = session.inputSources.find((item) => pressedTriggers.has(item.handedness) && item.gripSpace);
@@ -267,10 +261,11 @@ document.querySelector("#start").addEventListener("click", async () => {
         smoothedSpeed = smoothedSpeed * 0.72 + speed * 0.28;
         hapticVisualIntensity = Math.max(hapticVisualIntensity, smoothedSpeed * 0.72);
         const hue = 0.92 - smoothedSpeed * 0.42;
-        markerMat.color.setHSL(hue, 0.92, 0.6);
-        markerMat.emissive.setHSL(hue, 0.85, 0.35);
-        markerLight.color.setHSL(hue, 0.9, 0.6);
-        coreRail.material.color.setHSL(hue, 0.9, 0.62);
+        if (renderFrame % 4 === 0) {
+          markerMat.color.setHSL(hue, 0.92, 0.6);
+          markerMat.emissive.setHSL(hue, 0.85, 0.35);
+          coreRail.material.color.setHSL(hue, 0.9, 0.62);
+        }
         if (time - lastMotionAt >= 250) {
           socket.emit("solace-motion", { speed, active: true });
           lastMotionAt = time;
