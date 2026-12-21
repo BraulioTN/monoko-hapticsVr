@@ -43,6 +43,7 @@ const lovenseStatus = document.querySelector("#lovense-status");
 const lovenseQr = document.querySelector("#lovense-qr");
 const lovensePosition = document.querySelector("#lovense-position");
 let lovenseSocket = null;
+let lovenseToyId = null;
 lovensePosition?.addEventListener("input", () => { document.querySelector("#lovense-position-value").textContent = `${lovensePosition.value}%`; });
 lovenseButton?.addEventListener("click", async () => {
   const uid = document.querySelector("#lovense-uid").value.trim();
@@ -80,8 +81,11 @@ lovenseButton?.addEventListener("click", async () => {
     });
     lovenseSocket.on("basicapi_update_device_info_tc", (raw) => {
       let info; try { info = typeof raw === "string" ? JSON.parse(raw) : raw; } catch { return; }
-      const toy = info?.toyList?.find((item) => item.connected);
+      const toys = Array.isArray(info?.toyList) ? info.toyList : [];
+      const toy = toys.find((item) => item.connected && /solace/i.test(`${item.name || ""} ${item.nickname || ""} ${item.toyType || ""}`));
+      lovenseToyId = toy?.id || null;
       if (info?.online && toy) lovenseStatus.textContent = `Lovense conectado: ${toy.nickname || toy.name}.`;
+      else if (info?.online) lovenseStatus.textContent = "Lovense Remote conectado, pero no se detecta un Solace Pro conectado.";
     });
     lovenseSocket.on("connect_error", (error) => { lovenseStatus.textContent = `Socket Lovense: ${error.message}`; });
     lovenseStatus.textContent = "Autorizando conexión segura con Lovense…";
@@ -95,12 +99,14 @@ lovenseButton?.addEventListener("click", async () => {
 
 document.querySelector("#lovense-send-position")?.addEventListener("click", async () => {
   if (!lovenseSocket?.connected) { lovenseStatus.textContent = "Conecta Lovense primero."; return; }
-  lovenseSocket.emit("basicapi_send_toy_command_ts", { command: "Position", value: String(lovensePosition.value), apiVer: 1 });
+  if (!lovenseToyId) { lovenseStatus.textContent = "No se ha detectado el Solace Pro; vuelve a conectar Lovense."; return; }
+  lovenseSocket.emit("basicapi_send_toy_command_ts", { command: "Position", value: String(lovensePosition.value), toy: lovenseToyId, apiVer: 1 });
   lovenseStatus.textContent = `Posición ${lovensePosition.value}% enviada por el socket Lovense.`;
 });
 
 document.querySelector("#lovense-stop")?.addEventListener("click", async () => {
   if (!lovenseSocket?.connected) { lovenseStatus.textContent = "Conecta Lovense primero."; return; }
-  lovenseSocket.emit("basicapi_send_toy_command_ts", { command: "Function", action: "Stop", timeSec: 0, apiVer: 1 });
+  if (!lovenseToyId) { lovenseStatus.textContent = "No se ha detectado el Solace Pro; vuelve a conectar Lovense."; return; }
+  lovenseSocket.emit("basicapi_send_toy_command_ts", { command: "Function", action: "Stop", timeSec: 0, toy: lovenseToyId, apiVer: 1 });
   lovenseStatus.textContent = "Orden de parada enviada por el socket Lovense.";
 });
