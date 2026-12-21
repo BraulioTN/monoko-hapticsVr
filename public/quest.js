@@ -45,22 +45,26 @@ function stopSource(source) {
   }
 }
 
-let holdTimer = null;
-let holdSources = [];
-function stopHold() {
-  if (holdTimer) clearInterval(holdTimer);
-  holdTimer = null;
-  for (const source of holdSources) stopSource(source);
-  holdSources = [];
+const holdTimers = new Map();
+function stopHold(hand) {
+  const hands = hand === "both" ? ["left", "right"] : [hand];
+  for (const side of hands) {
+    clearInterval(holdTimers.get(side));
+    holdTimers.delete(side);
+    for (const source of session?.inputSources || []) if (source.handedness === side) stopSource(source);
+  }
 }
 
 function startHold(data) {
-  stopHold();
-  holdSources = session.inputSources.filter((source) => source.gamepad &&
-    (data.hand === "both" || source.handedness === data.hand));
-  const pulse = () => holdSources.forEach((source) => pulseSource(source, data.intensity, 250));
-  pulse();
-  holdTimer = setInterval(pulse, 200);
+  const hands = data.hand === "both" ? ["left", "right"] : [data.hand];
+  for (const hand of hands) {
+    clearInterval(holdTimers.get(hand));
+    const pulse = () => {
+      for (const source of session.inputSources) if (source.handedness === hand) pulseSource(source, data.intensity, 250);
+    };
+    pulse();
+    holdTimers.set(hand, setInterval(pulse, 200));
+  }
 }
 
 socket.on("connect", () => status.textContent = "Servidor conectado. Inicia WebXR para habilitar los controles.");
@@ -75,7 +79,7 @@ socket.on("haptic", (data) => {
       (data.hand === "left" && source.handedness === "left") ||
       (data.hand === "right" && source.handedness === "right");
     if (!matches) continue;
-    if (data.action === "stop") { stopHold(); stopSource(source); }
+    if (data.action === "stop") { stopHold(data.hand); stopSource(source); }
     else if (data.action === "start") startHold(data);
     else found = pulseSource(source, data.intensity, data.duration) || found;
   }

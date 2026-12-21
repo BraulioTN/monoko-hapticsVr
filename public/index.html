@@ -15,13 +15,6 @@
     <label>Sala compartida
       <input id="room" value="monoko-room" maxlength="32">
     </label>
-    <label>Control
-      <select id="hand">
-        <option value="both">Ambos</option>
-        <option value="left">Izquierdo</option>
-        <option value="right">Derecho</option>
-      </select>
-    </label>
     <label>Intensidad: <b id="amount">80%</b>
       <input id="intensity" type="range" min="1" max="100" value="80">
     </label>
@@ -33,9 +26,13 @@
         <option value="1000">1 segundo</option>
       </select>
     </label>
-    <button id="pulse">Mantén presionado para vibrar</button>
+    <div class="hand-controls">
+      <section><h2>Control izquierdo</h2><button class="hold-button" data-hand="left">Mantén para vibrar</button><button class="lock-button" data-hand="left" aria-pressed="false">🔒 Fijar apagado</button></section>
+      <section><h2>Control derecho</h2><button class="hold-button" data-hand="right">Mantén para vibrar</button><button class="lock-button" data-hand="right" aria-pressed="false">🔒 Fijar apagado</button></section>
+    </div>
+    <button id="stop-all" class="stop-button">Detener ambos</button>
     <p id="status">Conectando…</p>
-    <small>La otra persona debe abrir la misma sala en el Quest y activar la experiencia.</small>
+    <small>Mantén un botón para vibrar. Usa Fijar para dejar ese control vibrando mientras manejas el otro. Pulsa Detener ambos para parar todo.</small>
   </main>
   <script src="controller.js"></script>
 </body>
