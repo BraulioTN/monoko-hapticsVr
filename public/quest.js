@@ -5,6 +5,7 @@ let scene, camera, renderer;
 let solaceArmed = false;
 let lastControllerY = null;
 let lastMotionAt = 0;
+let hapticVisualIntensity = 0;
 const socket = io();
 diagnostics.textContent = `Origen seguro: ${window.isSecureContext ? "sí" : "no"}\nnavigator.xr: ${navigator.xr ? "disponible" : "no disponible"}\n`;
 
@@ -82,9 +83,9 @@ socket.on("haptic", (data) => {
       (data.hand === "left" && source.handedness === "left") ||
       (data.hand === "right" && source.handedness === "right");
     if (!matches) continue;
-    if (data.action === "stop") { stopHold(data.hand); stopSource(source); }
-    else if (data.action === "start") startHold(data);
-    else found = pulseSource(source, data.intensity, data.duration) || found;
+    if (data.action === "stop") { stopHold(data.hand); stopSource(source); hapticVisualIntensity = 0; }
+    else if (data.action === "start") { startHold(data); hapticVisualIntensity = Math.max(hapticVisualIntensity, data.intensity); }
+    else { found = pulseSource(source, data.intensity, data.duration) || found; hapticVisualIntensity = Math.max(hapticVisualIntensity, data.intensity); }
   }
   if (!found && data.action !== "stop") {
     status.textContent = "Orden recibida, pero el navegador no expone hápticos compatibles.";
@@ -103,6 +104,15 @@ document.querySelector("#start").addEventListener("click", async () => {
       optionalFeatures: ["local-floor"]
     });
     session.addEventListener("inputsourceschange", inspectInputs);
+    session.addEventListener("selectstart", (event) => {
+      if (event.inputSource.handedness !== "right") return;
+      solaceArmed = !solaceArmed;
+      lastControllerY = null;
+      const armButton = document.querySelector("#solace-arm");
+      armButton.textContent = solaceArmed ? "Control Solace activo · gatillo para pausar" : "Activar control Solace desde el mando";
+      status.textContent = solaceArmed ? "Control activo: mueve el mando arriba y abajo." : "Control Solace pausado.";
+      if (!solaceArmed) socket.emit("solace-motion", { speed: 0, active: false });
+    });
 
     // Escena WebXR mínima para mantener la sesión inmersiva activa.
     renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
@@ -110,9 +120,20 @@ document.querySelector("#start").addEventListener("click", async () => {
     renderer.xr.enabled = true;
     document.body.appendChild(renderer.domElement);
     scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x111426);
+    scene.background = new THREE.Color(0x090b16);
+    scene.fog = new THREE.FogExp2(0x090b16, 0.12);
     camera = new THREE.PerspectiveCamera();
-    scene.add(new THREE.HemisphereLight(0xe8eaff, 0x252842, 2));
+    scene.add(new THREE.HemisphereLight(0xdbeafe, 0x1e1b4b, 1.5));
+    const particleCount = 100;
+    const particlePositions = new Float32Array(particleCount * 3);
+    const particleVelocity = Array.from({ length: particleCount }, () => new THREE.Vector3());
+    for (let i = 0; i < particleCount; i++) particlePositions[i * 3 + 1] = -100;
+    const particleGeometry = new THREE.BufferGeometry();
+    particleGeometry.setAttribute("position", new THREE.BufferAttribute(particlePositions, 3));
+    const particleMaterial = new THREE.PointsMaterial({ color: 0xff4f9a, size: 0.03, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
+    scene.add(new THREE.Points(particleGeometry, particleMaterial));
+    const grid = new THREE.GridHelper(8, 24, 0x5149a5, 0x252344);
+    grid.material.transparent = true; grid.material.opacity = 0.28; scene.add(grid);
     const guide = new THREE.Group();
     guide.position.set(0.25, 0, -0.8);
     const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.7, 16), new THREE.MeshBasicMaterial({ color: 0x8c7bff }));
@@ -122,8 +143,13 @@ document.querySelector("#start").addEventListener("click", async () => {
     const capMat = new THREE.MeshBasicMaterial({ color: 0x8c7bff });
     const lowCap = new THREE.Mesh(capGeo, capMat); lowCap.position.y = 0.7; guide.add(lowCap);
     const highCap = new THREE.Mesh(capGeo, capMat); highCap.position.y = 1.4; guide.add(highCap);
-    const marker = new THREE.Mesh(new THREE.SphereGeometry(0.055, 24, 24), new THREE.MeshStandardMaterial({ color: 0xff64b4, emissive: 0x7a1649, emissiveIntensity: 0.8 }));
-    marker.position.set(0.25, 1.05, -0.8); scene.add(marker);
+    const markerGroup = new THREE.Group(); markerGroup.position.set(0.25, 1.05, -0.8); scene.add(markerGroup);
+    const markerMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, emissive: 0x334155, emissiveIntensity: 0.8 });
+    const marker = new THREE.Mesh(new THREE.SphereGeometry(0.055, 24, 24), markerMat); markerGroup.add(marker);
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.006, 12, 28), new THREE.MeshBasicMaterial({ color: 0x8c7bff }));
+    halo.rotation.x = Math.PI / 2; markerGroup.add(halo);
+    const tickGeo = new THREE.TorusGeometry(0.032, 0.003, 8, 20);
+    for (const y of [0.875, 1.05, 1.225]) { const tick = new THREE.Mesh(tickGeo, new THREE.MeshBasicMaterial({ color: 0xb4b8ff })); tick.rotation.x = Math.PI / 2; tick.position.y = y; guide.add(tick); }
     scene.add(guide);
     const controllerModels = [renderer.xr.getController(0), renderer.xr.getController(1)];
     for (const model of controllerModels) {
@@ -135,6 +161,23 @@ document.querySelector("#start").addEventListener("click", async () => {
     renderer.xr.setSession(session);
     const refSpace = await session.requestReferenceSpace("local-floor").catch(() => session.requestReferenceSpace("local"));
     renderer.setAnimationLoop((time, frame) => {
+      hapticVisualIntensity *= 0.94;
+      particleMaterial.opacity = Math.min(0.95, hapticVisualIntensity * 1.25);
+      particleMaterial.size = 0.018 + hapticVisualIntensity * 0.03;
+      const positions = particleGeometry.attributes.position.array;
+      for (let i = 0; i < particleCount; i++) {
+        const j = i * 3;
+        if (positions[j + 1] < -10 && hapticVisualIntensity > 0.12 && Math.random() < hapticVisualIntensity * 0.35) {
+          positions[j] = (Math.random() - 0.5) * 0.5; positions[j + 1] = 0.75 + Math.random() * 0.65; positions[j + 2] = -0.8 + (Math.random() - 0.5) * 0.25;
+          particleVelocity[i].set((Math.random() - 0.5) * 0.5, 0.5 + hapticVisualIntensity * 2, (Math.random() - 0.5) * 0.4);
+        }
+        if (positions[j + 1] >= -10) {
+          positions[j] += particleVelocity[i].x * 0.016; positions[j + 1] += particleVelocity[i].y * 0.016; positions[j + 2] += particleVelocity[i].z * 0.016;
+          if (positions[j + 1] > 2.5) positions[j + 1] = -100;
+        }
+      }
+      particleGeometry.attributes.position.needsUpdate = true;
+      halo.rotation.z += 0.02;
       renderer.render(scene, camera);
       if (!solaceArmed || !frame) return;
       const source = session.inputSources.find((item) => item.handedness === "right" && item.gripSpace) || session.inputSources.find((item) => item.gripSpace);
@@ -142,7 +185,7 @@ document.querySelector("#start").addEventListener("click", async () => {
       const pose = frame.getPose(source.gripSpace, refSpace);
       if (!pose) return;
       const y = pose.transform.position.y;
-      marker.position.set(0.25, Math.max(0.7, Math.min(1.4, y)), -0.8);
+      markerGroup.position.set(0.25, Math.max(0.7, Math.min(1.4, y)), -0.8);
       if (lastControllerY !== null) {
         const dt = Math.max(0.001, (time - lastMotionAt) / 1000);
         const speed = Math.min(1, Math.abs(y - lastControllerY) / dt / 1.2);
@@ -174,13 +217,7 @@ document.querySelector("#start").addEventListener("click", async () => {
   }
 });
 
-document.querySelector("#solace-arm").addEventListener("click", (event) => {
-  solaceArmed = !solaceArmed;
-  lastControllerY = null;
-  event.currentTarget.textContent = solaceArmed ? "Control Solace activo · pulsa para pausar" : "Activar control Solace desde el mando";
-  status.textContent = solaceArmed ? "Control activo: mueve el mando arriba y abajo." : "Control Solace pausado.";
-  if (!solaceArmed) socket.emit("solace-motion", { speed: 0, active: false });
-});
+document.querySelector("#solace-arm").textContent = "En VR: pulsa el gatillo derecho para activar o pausar";
 
 document.querySelector("#room").addEventListener("change", () => {
   if (session) socket.emit("join-quest", document.querySelector("#room").value.trim());
