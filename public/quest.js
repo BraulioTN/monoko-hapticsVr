@@ -3,8 +3,11 @@ const diagnostics = document.querySelector("#diagnostics");
 let session = null;
 let scene, camera, renderer;
 let solaceArmed = false;
+const pressedTriggers = new Set();
 let lastControllerY = null;
 let lastMotionAt = 0;
+let previousPoseTime = 0;
+let renderFrame = 0;
 let hapticVisualIntensity = 0;
 const socket = io();
 diagnostics.textContent = `Origen seguro: ${window.isSecureContext ? "sí" : "no"}\nnavigator.xr: ${navigator.xr ? "disponible" : "no disponible"}\n`;
@@ -105,13 +108,22 @@ document.querySelector("#start").addEventListener("click", async () => {
     });
     session.addEventListener("inputsourceschange", inspectInputs);
     session.addEventListener("selectstart", (event) => {
-      if (event.inputSource.handedness !== "right") return;
-      solaceArmed = !solaceArmed;
+      const hand = event.inputSource.handedness;
+      if (hand !== "left" && hand !== "right") return;
+      pressedTriggers.add(hand);
+      solaceArmed = true;
       lastControllerY = null;
-      const armButton = document.querySelector("#solace-arm");
-      armButton.textContent = solaceArmed ? "Control Solace activo · gatillo para pausar" : "Activar control Solace desde el mando";
-      status.textContent = solaceArmed ? "Control activo: mueve el mando arriba y abajo." : "Control Solace pausado.";
-      if (!solaceArmed) socket.emit("solace-motion", { speed: 0, active: false });
+      previousPoseTime = 0;
+      status.textContent = `Gatillo ${hand === "left" ? "izquierdo" : "derecho"} mantenido: mueve el mando arriba y abajo.`;
+    });
+    session.addEventListener("selectend", (event) => {
+      pressedTriggers.delete(event.inputSource.handedness);
+      solaceArmed = pressedTriggers.size > 0;
+      lastControllerY = null;
+      if (!solaceArmed) {
+        socket.emit("solace-motion", { speed: 0, active: false });
+        status.textContent = "Gatillo suelto. Solace detenido.";
+      }
     });
 
     // Escena WebXR mínima para mantener la sesión inmersiva activa.
@@ -124,7 +136,7 @@ document.querySelector("#start").addEventListener("click", async () => {
     scene.fog = new THREE.FogExp2(0x090b16, 0.12);
     camera = new THREE.PerspectiveCamera();
     scene.add(new THREE.HemisphereLight(0xdbeafe, 0x1e1b4b, 1.5));
-    const particleCount = 100;
+    const particleCount = 40;
     const particlePositions = new Float32Array(particleCount * 3);
     const particleVelocity = Array.from({ length: particleCount }, () => new THREE.Vector3());
     for (let i = 0; i < particleCount; i++) particlePositions[i * 3 + 1] = -100;
@@ -161,33 +173,35 @@ document.querySelector("#start").addEventListener("click", async () => {
     renderer.xr.setSession(session);
     const refSpace = await session.requestReferenceSpace("local-floor").catch(() => session.requestReferenceSpace("local"));
     renderer.setAnimationLoop((time, frame) => {
+      renderFrame++;
       hapticVisualIntensity *= 0.94;
       particleMaterial.opacity = Math.min(0.95, hapticVisualIntensity * 1.25);
       particleMaterial.size = 0.018 + hapticVisualIntensity * 0.03;
       const positions = particleGeometry.attributes.position.array;
+      // Update particle simulation at 20 Hz instead of every XR frame.
       for (let i = 0; i < particleCount; i++) {
         const j = i * 3;
-        if (positions[j + 1] < -10 && hapticVisualIntensity > 0.12 && Math.random() < hapticVisualIntensity * 0.35) {
+        if (positions[j + 1] < -10 && hapticVisualIntensity > 0.12 && renderFrame % 4 === 0 && Math.random() < hapticVisualIntensity * 0.35) {
           positions[j] = (Math.random() - 0.5) * 0.5; positions[j + 1] = 0.75 + Math.random() * 0.65; positions[j + 2] = -0.8 + (Math.random() - 0.5) * 0.25;
           particleVelocity[i].set((Math.random() - 0.5) * 0.5, 0.5 + hapticVisualIntensity * 2, (Math.random() - 0.5) * 0.4);
         }
-        if (positions[j + 1] >= -10) {
+        if (positions[j + 1] >= -10 && renderFrame % 4 === 0) {
           positions[j] += particleVelocity[i].x * 0.016; positions[j + 1] += particleVelocity[i].y * 0.016; positions[j + 2] += particleVelocity[i].z * 0.016;
           if (positions[j + 1] > 2.5) positions[j + 1] = -100;
         }
       }
-      particleGeometry.attributes.position.needsUpdate = true;
+      if (renderFrame % 4 === 0) particleGeometry.attributes.position.needsUpdate = true;
       halo.rotation.z += 0.02;
       renderer.render(scene, camera);
       if (!solaceArmed || !frame) return;
-      const source = session.inputSources.find((item) => item.handedness === "right" && item.gripSpace) || session.inputSources.find((item) => item.gripSpace);
+      const source = session.inputSources.find((item) => pressedTriggers.has(item.handedness) && item.gripSpace);
       if (!source) return;
       const pose = frame.getPose(source.gripSpace, refSpace);
       if (!pose) return;
       const y = pose.transform.position.y;
       markerGroup.position.set(0.25, Math.max(0.7, Math.min(1.4, y)), -0.8);
       if (lastControllerY !== null) {
-        const dt = Math.max(0.001, (time - lastMotionAt) / 1000);
+        const dt = Math.max(0.001, (time - previousPoseTime) / 1000);
         const speed = Math.min(1, Math.abs(y - lastControllerY) / dt / 1.2);
         if (time - lastMotionAt >= 250) {
           socket.emit("solace-motion", { speed, active: true });
@@ -195,16 +209,16 @@ document.querySelector("#start").addEventListener("click", async () => {
         }
       } else lastMotionAt = time;
       lastControllerY = y;
+      previousPoseTime = time;
     });
 
     socket.emit("join-quest", document.querySelector("#room").value.trim());
-    document.querySelector("#solace-arm").disabled = false;
     status.textContent = "Quest conectado. Esperando órdenes de vibración…";
     diagnostics.textContent += "Sesión immersive-vr iniciada.\n";
     inspectInputs();
     session.addEventListener("end", () => {
       solaceArmed = false;
-      document.querySelector("#solace-arm").disabled = true;
+      pressedTriggers.clear();
       socket.emit("solace-motion", { speed: 0, active: false });
       session = null;
       renderer.setAnimationLoop(null);
@@ -216,8 +230,6 @@ document.querySelector("#start").addEventListener("click", async () => {
     diagnostics.textContent += `Error WebXR: ${err.name}: ${err.message}\n`;
   }
 });
-
-document.querySelector("#solace-arm").textContent = "En VR: pulsa el gatillo derecho para activar o pausar";
 
 document.querySelector("#room").addEventListener("change", () => {
   if (session) socket.emit("join-quest", document.querySelector("#room").value.trim());
