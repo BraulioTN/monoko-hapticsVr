@@ -249,6 +249,11 @@ function inspectInputs() {
     diagnostics.textContent += `Control ${source.handedness || "sin mano"}: gamepad ${gp ? "sí" : "no"}, hapticActuators ${gp?.hapticActuators?.length || 0}, vibrationActuator ${gp?.vibrationActuator ? "sí" : "no"}\n`;
   }
 }
+function findInputSource(hand) {
+  if (!session) return null;
+  for (const source of session.inputSources) if (source.handedness === hand) return source;
+  return null;
+}
 
 function pulseSource(source, intensity, duration) {
   const gamepad = source && source.gamepad;
@@ -545,7 +550,7 @@ document.querySelector("#start").addEventListener("click", async () => {
       controllerRings.push({ model, ring: controllerRing });
       model.addEventListener("squeezestart", () => {
         updateSolacePause(!solaceConfig.paused);
-        const source = session && session.inputSources.find((item) => item.handedness === model.userData.handedness);
+        const source = findInputSource(model.userData.handedness);
         if (source) pulseSource(source, 0.35, 65);
       });
       scene.add(model);
@@ -557,7 +562,7 @@ document.querySelector("#start").addEventListener("click", async () => {
       for (const model of controllerModels) {
         const hand = model.userData.handedness;
         if (hand !== "left" && hand !== "right") continue;
-        const source = session.inputSources.find((item) => item.handedness === hand);
+        const source = findInputSource(hand);
         const triggerPressed = Boolean(source && source.gamepad && source.gamepad.buttons[0] && source.gamepad.buttons[0].pressed);
         const wasPressed = pressedControllers.has(model);
         if (triggerPressed && !wasPressed) {
