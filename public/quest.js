@@ -352,7 +352,7 @@ document.querySelector("#start").addEventListener("click", async () => {
         if (previous) {
           const sampleDt = Math.max(0.001, (time - previous.time) / 1000);
           const deltaY = Math.abs(currentY - previous.y);
-          const effectiveDelta = deltaY < 0.015 ? 0 : deltaY;
+          const effectiveDelta = deltaY < 0.002 ? 0 : deltaY;
           const sampleSpeed = Math.min(1, effectiveDelta / sampleDt / 0.45);
           movementSpeedByHand[hand] = movementSpeedByHand[hand] * 0.7 + sampleSpeed * 0.3;
         }
@@ -447,7 +447,7 @@ document.querySelector("#start").addEventListener("click", async () => {
       if (lastControllerY !== null) {
         const dt = Math.max(0.001, (time - previousPoseTime) / 1000);
         const deltaY = Math.abs(y - lastControllerY);
-        const effectiveDelta = deltaY < 0.015 ? 0 : deltaY;
+        const effectiveDelta = deltaY < 0.002 ? 0 : deltaY;
         const rawSpeed = Math.min(1, effectiveDelta / dt / 0.45);
         smoothedSpeed = smoothedSpeed * 0.78 + rawSpeed * 0.22;
         hapticVisualIntensity = Math.max(hapticVisualIntensity, smoothedSpeed * 0.72);
