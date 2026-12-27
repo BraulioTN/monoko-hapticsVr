@@ -425,10 +425,11 @@ document.querySelector("#start").addEventListener("click", async () => {
       new THREE.PlaneGeometry(0.76, 0.9),
       new THREE.MeshBasicMaterial({ map: xrMenuTexture, transparent: true, side: THREE.DoubleSide, depthTest: false })
     );
-    xrMenuMesh.position.set(-0.5, 0.02, -1.1);
+    // World-anchored panel: fixed just left of the user's initial forward view.
+    xrMenuMesh.position.set(-0.5, 1.28, -1.1);
     xrMenuMesh.renderOrder = 1000;
     xrMenuMesh.visible = false;
-    camera.add(xrMenuMesh);
+    scene.add(xrMenuMesh);
     scene.add(new THREE.HemisphereLight(0xffd6df, 0x351020, 1.5));
     const particleCanvas = document.createElement("canvas");
     particleCanvas.width = 64;
@@ -687,7 +688,7 @@ document.querySelector("#start").addEventListener("click", async () => {
       // Three.js actualiza la pose del mando durante el frame de WebXR.
       const axisValue = readControllerAxis(activeController);
       const clampedAxis = Math.max(controlCenterValue - controlHalfRange, Math.min(controlCenterValue + controlHalfRange, axisValue));
-      const rawPosition = Math.round(((clampedAxis - (controlCenterValue - controlHalfRange)) / (controlHalfRange * 2)) * 100);
+      const rawPosition = 100 - Math.round(((clampedAxis - (controlCenterValue - controlHalfRange)) / (controlHalfRange * 2)) * 100);
       const position = Math.round(solaceConfig.rangeMin + (rawPosition / 100) * (solaceConfig.rangeMax - solaceConfig.rangeMin));
       const visualPosition = (position - solaceConfig.rangeMin) / Math.max(1, solaceConfig.rangeMax - solaceConfig.rangeMin) * 100;
       markerGroup.position.set(0.25, 0.7 + visualPosition * 0.007, -0.8);
