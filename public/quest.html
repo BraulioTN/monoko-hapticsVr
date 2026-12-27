@@ -23,7 +23,7 @@
           <select id="solace-axis"><option value="y">Vertical (Y)</option><option value="z">Profundidad (Z)</option><option value="yz">Combinado (Y + Z)</option></select>
         </label>
         <label>Modo mientras mantienes el gatillo
-          <select id="solace-mode"><option value="manual">Manual (mando)</option><option value="wave">Onda asistida</option><option value="escalate">Escalada suave</option></select>
+          <select id="solace-mode"><option value="manual">Manual (mando)</option><option value="pulse">Pulso asistido</option><option value="wave">Onda asistida</option><option value="escalate">Escalada suave</option></select>
         </label>
         <label>Recorrido mínimo <b id="solace-min-val">10%</b>
           <input id="solace-min" type="range" min="0" max="70" value="10">
@@ -49,11 +49,11 @@
           <button type="button" id="solace-toggle-pause" aria-pressed="false">Pausar Solace</button>
         </div>
         <p id="solace-vr-readout" aria-live="polite">Listo para entrar a VR.</p>
-        <small>En VR, abre este menú para ajustar opciones. Aprieta el botón lateral de agarre para pausar/reanudar; el gatillo recentra y controla el movimiento.</small>
+        <small>En VR: B/Y abre o cierra el menú, stick navega, A/X activa. El gatillo queda para recentrar y mover; agarre pausa/reanuda.</small>
       </details>
     </div>
     <button id="start">Entrar y activar controles</button>
-    <p id="solace-hint">Mantén el mando en una postura cómoda y aprieta el gatillo. Esa postura será el centro; mueve el mando en el eje elegido para cambiar el recorrido.</p>
+    <p id="solace-hint">En VR, abre “Ajustes Solace en VR” para cambiar opciones. Cierra el menú y mantén el gatillo para controlar manualmente.</p>
     <p id="status">Pulsa el botón para iniciar WebXR.</p>
     <pre id="diagnostics" aria-live="polite"></pre>
     <small>Mantén esta página abierta dentro de la experiencia VR. WebXR requiere HTTPS o localhost y una acción del usuario para iniciar.</small>

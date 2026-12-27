@@ -33,7 +33,7 @@ function loadSolaceConfig() {
     if (saved && typeof saved === "object") Object.assign(solaceConfig, saved);
   } catch {}
   if (!["y", "z", "yz"].includes(solaceConfig.axis)) solaceConfig.axis = "y";
-  if (!["manual", "wave", "escalate"].includes(solaceConfig.mode)) solaceConfig.mode = "manual";
+  if (!["manual", "pulse", "wave", "escalate"].includes(solaceConfig.mode)) solaceConfig.mode = "manual";
   if (!["soft", "linear", "aggressive"].includes(solaceConfig.curve)) solaceConfig.curve = "linear";
   const savedMin = Number(solaceConfig.rangeMin);
   const savedMax = Number(solaceConfig.rangeMax);
@@ -88,6 +88,68 @@ function syncSolaceControls() {
   const pauseButton = document.querySelector("#solace-toggle-pause");
   pauseButton.setAttribute("aria-pressed", String(solaceConfig.paused));
   pauseButton.textContent = solaceConfig.paused ? "Reanudar Solace" : "Pausar Solace";
+}
+const xrUiInputState = new WeakMap();
+function navigateSolaceMenu(frame) {
+  if (!session || !session.domOverlayState || !frame) return;
+  const details = document.querySelector("#solace-xr-settings");
+  const root = document.querySelector("#xr-overlay");
+  for (const source of session.inputSources) {
+    const pad = source.gamepad;
+    if (!pad) continue;
+    let prior = xrUiInputState.get(source);
+    if (!prior) prior = { primary: false, secondary: false, lastNavAt: 0, lastAdjustAt: 0 };
+    const primary = Boolean(pad.buttons[3] && pad.buttons[3].pressed);
+    const secondary = Boolean(pad.buttons[4] && pad.buttons[4].pressed);
+    if (secondary && !prior.secondary) {
+      details.open = !details.open;
+      if (details.open) {
+        const first = root.querySelector("select, input, button");
+        if (first) first.focus();
+        document.querySelector("#solace-vr-readout").textContent = "Menú abierto · stick para navegar · A/X para activar · B/Y para cerrar.";
+      } else {
+        document.querySelector("#solace-vr-readout").textContent = "Menú cerrado · mantén el gatillo para controlar el Solace.";
+      }
+    }
+    if (primary && !prior.primary && details.open) {
+      const controls = Array.from(root.querySelectorAll("select, input, button")).filter((element) => !element.disabled);
+      let focused = controls.indexOf(document.activeElement);
+      if (focused < 0 && controls.length) { focused = 0; controls[0].focus(); }
+      const element = controls[focused];
+      if (element && element.tagName === "SELECT") {
+        element.selectedIndex = (element.selectedIndex + 1) % element.options.length;
+        element.dispatchEvent(new Event("change", { bubbles: true }));
+      } else if (element && element.tagName === "BUTTON") element.click();
+    }
+    if (details.open && pad.axes && pad.axes.length >= 2) {
+      const x = pad.axes[pad.axes.length - 2];
+      const y = pad.axes[pad.axes.length - 1];
+      const now = performance.now();
+      const controls = Array.from(root.querySelectorAll("select, input, button")).filter((element) => !element.disabled);
+      if (Math.abs(y) > 0.65 && now - prior.lastNavAt > 280) {
+        let index = controls.indexOf(document.activeElement);
+        index = (index + (y < 0 ? 1 : -1) + controls.length) % controls.length;
+        controls[index].focus();
+        prior.lastNavAt = now;
+      }
+      if (Math.abs(x) > 0.65 && now - prior.lastAdjustAt > 180) {
+        const element = document.activeElement;
+        const direction = x > 0 ? 1 : -1;
+        if (element && element.tagName === "INPUT" && element.type === "range") {
+          element.value = String(Math.max(Number(element.min), Math.min(Number(element.max), Number(element.value) + direction * Number(element.step || 1))));
+          element.dispatchEvent(new Event("input", { bubbles: true }));
+          element.dispatchEvent(new Event("change", { bubbles: true }));
+        } else if (element && element.tagName === "SELECT") {
+          element.selectedIndex = Math.max(0, Math.min(element.options.length - 1, element.selectedIndex + direction));
+          element.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+        prior.lastAdjustAt = now;
+      }
+    }
+    prior.primary = primary;
+    prior.secondary = secondary;
+    xrUiInputState.set(source, prior);
+  }
 }
 loadSolaceConfig();
 syncSolaceControls();
@@ -281,7 +343,8 @@ document.querySelector("#start").addEventListener("click", async () => {
     });
     const overlayAvailable = Boolean(session.domOverlayState);
     document.body.classList.toggle("xr-active", overlayAvailable);
-    document.querySelector("#solace-xr-settings").open = overlayAvailable;
+    document.querySelector("#solace-xr-settings").open = false;
+    if (overlayAvailable) overlayRoot.addEventListener("beforexrselect", (event) => event.preventDefault());
     solaceSessionEndsAt = solaceConfig.sessionLimit ? performance.now() + solaceConfig.sessionLimit * 60000 : 0;
     hapticVisualIntensity = 0;
     smoothedSpeed = 0;
@@ -457,6 +520,7 @@ document.querySelector("#start").addEventListener("click", async () => {
     await renderer.xr.setSession(session);
     renderer.setAnimationLoop((time, frame) => {
       renderFrame++;
+      navigateSolaceMenu(frame);
       for (const model of controllerModels) {
         const hand = model.userData.handedness;
         if ((hand !== "left" && hand !== "right") || !model.visible) continue;
@@ -579,7 +643,8 @@ document.querySelector("#start").addEventListener("click", async () => {
         const rawSpeed = Math.min(1, effectiveDelta / dt / 0.45);
         smoothedSpeed = smoothedSpeed * 0.78 + rawSpeed * 0.22;
         let assistedSpeed = smoothedSpeed;
-        if (solaceConfig.mode === "wave") assistedSpeed = 0.2 + 0.8 * (0.5 + 0.5 * Math.sin(time * 0.003));
+        if (solaceConfig.mode === "pulse") assistedSpeed = (Math.floor(time / 420) % 2 === 0) ? 0.75 : 0.08;
+        else if (solaceConfig.mode === "wave") assistedSpeed = 0.2 + 0.8 * (0.5 + 0.5 * Math.sin(time * 0.003));
         else if (solaceConfig.mode === "escalate") assistedSpeed = Math.min(1, 0.15 + ((time - solaceModeStartedAt) / 20000) * 0.85);
         let outputSpeed = Math.min(solaceConfig.speedCap, applySolaceCurve(assistedSpeed));
         if (solaceSessionEndsAt) outputSpeed *= Math.max(0.07, Math.min(1, (solaceSessionEndsAt - time) / 3000));
