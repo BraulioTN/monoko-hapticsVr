@@ -124,7 +124,7 @@ io.on("connection", (socket) => {
       duration: Math.max(50, Math.min(2000, Number(data.duration) || 250)),
         rhythm: Math.max(250, Math.min(1500, Number(data.rhythm) || 600)),
         pattern: ["constant", "pulse", "wave", "accelerate", "alternate", "movement"].includes(data.pattern) ? data.pattern : "constant",
-        action: ["stop", "start", "pulse"].includes(data.action) ? data.action : "pulse"
+        action: ["stop", "start", "adjust", "pulse"].includes(data.action) ? data.action : "pulse"
     });
   });
 

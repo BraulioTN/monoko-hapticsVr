@@ -25,13 +25,6 @@
       <label>Empuje Solace Pro: <b id="lovense-position-value">50%</b>
         <input id="lovense-position" type="range" min="0" max="100" value="50">
       </label>
-      <label>Axis manual · arriba/abajo = recorrido, izquierda/derecha = velocidad</label>
-      <div id="lovense-axis" class="lovense-axis" role="application" aria-label="Pad manual para recorrido y velocidad del Solace Pro">
-        <span class="axis-horizontal"></span><span class="axis-vertical"></span>
-        <span id="lovense-axis-knob" class="lovense-axis-knob"></span>
-      </div>
-      <div class="axis-legend"><span>Suave</span><span id="lovense-axis-value">Recorrido 50% · velocidad 10/20</span><span>Rápido</span></div>
-      <small>Mantén pulsado el pad y arrastra. Al soltar, se detiene el movimiento manual.</small>
       <label>Suavizado del movimiento
         <select id="lovense-delay">
           <option value="600">Corto · más reactivo</option>
@@ -75,8 +68,8 @@
       </select>
     </label>
     <div class="hand-controls">
-      <section><h2>Control izquierdo</h2><button class="hold-button" data-hand="left">Mantén para vibrar</button><button class="lock-button" data-hand="left" aria-pressed="false">🔒 Fijar apagado</button></section>
-      <section><h2>Control derecho</h2><button class="hold-button" data-hand="right">Mantén para vibrar</button><button class="lock-button" data-hand="right" aria-pressed="false">🔒 Fijar apagado</button></section>
+      <section><h2>Control izquierdo</h2><button class="hold-button" data-hand="left">Mantén para vibrar</button><button class="lock-button" data-hand="left" aria-pressed="false">🔒 Fijar apagado</button><label>Axis · intensidad / ritmo</label><div class="haptic-axis" data-hand="left" role="application" aria-label="Axis de vibración para el control izquierdo"><span class="axis-horizontal"></span><span class="axis-vertical"></span><span class="haptic-axis-knob"></span></div><small class="haptic-axis-value" data-hand="left">Intensidad 50% · ritmo normal</small></section>
+      <section><h2>Control derecho</h2><button class="hold-button" data-hand="right">Mantén para vibrar</button><button class="lock-button" data-hand="right" aria-pressed="false">🔒 Fijar apagado</button><label>Axis · intensidad / ritmo</label><div class="haptic-axis" data-hand="right" role="application" aria-label="Axis de vibración para el control derecho"><span class="axis-horizontal"></span><span class="axis-vertical"></span><span class="haptic-axis-knob"></span></div><small class="haptic-axis-value" data-hand="right">Intensidad 50% · ritmo normal</small></section>
     </div>
     <button id="stop-all" class="stop-button">Detener ambos</button>
     <p id="status">Conectando…</p>

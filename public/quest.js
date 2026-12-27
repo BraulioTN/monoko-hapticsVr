@@ -72,12 +72,14 @@ function stopSource(source) {
 }
 
 const holdTimers = new Map();
+const holdStates = new Map();
 const movementSpeedByHand = { left: 0, right: 0 };
 function stopHold(hand) {
   const hands = hand === "both" ? ["left", "right"] : [hand];
   for (const side of hands) {
     clearInterval(holdTimers.get(side));
     holdTimers.delete(side);
+    holdStates.delete(side);
     movementSpeedByHand[side] = 0;
     for (const source of session?.inputSources || []) if (source.handedness === side) stopSource(source);
   }
@@ -87,31 +89,37 @@ function startHold(data) {
   const hands = data.hand === "both" ? ["left", "right"] : [data.hand];
   for (const hand of hands) {
     clearInterval(holdTimers.get(hand));
-    const startedAt = performance.now();
-    const rhythm = Math.max(250, Number(data.rhythm) || 600);
-    const pattern = data.pattern || "constant";
+    const state = {
+      startedAt: performance.now(),
+      rhythm: Math.max(250, Number(data.rhythm) || 600),
+      pattern: data.pattern || "constant",
+      intensity: Math.max(0, Math.min(1, Number(data.intensity) || 0)),
+      duration: Math.max(50, Number(data.duration) || 150)
+    };
+    holdStates.set(hand, state);
     const tick = () => {
       if (!session) return;
       const now = performance.now();
-      const phase = ((now - startedAt) % rhythm) / rhythm;
-      let level = Math.max(0, Math.min(1, Number(data.intensity) || 0));
+      const elapsed = now - state.startedAt;
+      const phase = (elapsed % state.rhythm) / state.rhythm;
+      let level = state.intensity;
       let active = true;
       hapticPinkMix = Math.max(hapticPinkMix, 0.85);
       hapticVisualIntensity = Math.max(hapticVisualIntensity, level);
-      if (now - startedAt > 0 && Math.floor((now - startedAt) / rhythm) > Math.floor((now - startedAt - 120) / rhythm)) {
+      if (elapsed > 0 && Math.floor(elapsed / state.rhythm) > Math.floor((elapsed - 120) / state.rhythm)) {
         hapticPulseWave = 1;
         triggerFloorPulse(level);
       }
-      if (pattern === "pulse") active = phase < 0.32;
-      else if (pattern === "wave") level *= 0.15 + 0.85 * (0.5 + 0.5 * Math.sin(phase * Math.PI * 2));
-      else if (pattern === "accelerate") level *= Math.min(1, (now - startedAt) / 5000);
-      else if (pattern === "alternate") {
+      if (state.pattern === "pulse") active = phase < 0.32;
+      else if (state.pattern === "wave") level *= 0.15 + 0.85 * (0.5 + 0.5 * Math.sin(phase * Math.PI * 2));
+      else if (state.pattern === "accelerate") level *= Math.min(1, elapsed / 5000);
+      else if (state.pattern === "alternate") {
         const leftHalf = phase < 0.5;
         active = hand === "left" ? leftHalf : !leftHalf;
-      } else if (pattern === "movement") level *= 0.12 + 0.88 * movementSpeedByHand[hand];
+      } else if (state.pattern === "movement") level *= 0.12 + 0.88 * movementSpeedByHand[hand];
       for (const source of session.inputSources) {
         if (source.handedness !== hand) continue;
-        if (active) pulseSource(source, level, Math.min(180, Number(data.duration) || 150));
+        if (active) pulseSource(source, level, Math.min(180, state.duration));
         else stopSource(source);
       }
     };
@@ -120,11 +128,27 @@ function startHold(data) {
   }
 }
 
+function adjustHold(data) {
+  const hands = data.hand === "both" ? ["left", "right"] : [data.hand];
+  for (const hand of hands) {
+    const state = holdStates.get(hand);
+    if (!state) continue;
+    state.intensity = Math.max(0, Math.min(1, Number(data.intensity) || 0));
+    state.rhythm = Math.max(250, Math.min(1500, Number(data.rhythm) || state.rhythm));
+    state.duration = Math.max(50, Math.min(2000, Number(data.duration) || state.duration));
+  }
+}
+
 socket.on("connect", () => setSafeStatus("Servidor conectado. Inicia WebXR para habilitar los controles."));
 socket.on("disconnect", () => setSafeStatus("Conexión perdida con el servidor."));
 
 socket.on("haptic", (data) => {
   if (!session) return;
+  if (data.action === "adjust") {
+    adjustHold(data);
+    hapticPinkMix = Math.max(hapticPinkMix, 0.75);
+    return;
+  }
   let found = false;
   for (const source of session.inputSources) {
     if (!source.gamepad) continue;

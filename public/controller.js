@@ -52,12 +52,8 @@ const lovenseStatus = document.querySelector("#lovense-status");
 const lovenseQr = document.querySelector("#lovense-qr");
 const lovensePosition = document.querySelector("#lovense-position");
 const lovenseDelay = document.querySelector("#lovense-delay");
-const lovenseAxis = document.querySelector("#lovense-axis");
-const lovenseAxisKnob = document.querySelector("#lovense-axis-knob");
-const lovenseAxisValue = document.querySelector("#lovense-axis-value");
 let lovenseSocket = null;
 let lovenseToyId = null;
-let manualAxisActive = false;
 let lastRemoteAction = "";
 let lastRemoteAt = 0;
 let stopDebounceTimer = null;
@@ -67,7 +63,6 @@ function getMotionTuning() {
   return { windowMs, cooldownMs: Math.round(windowMs * 0.58) };
 }
 socket.on("solace-motion", (data) => {
-  if (manualAxisActive) return;
   if (!lovenseSocket?.connected || !lovenseToyId) {
     if (lovenseStatus.textContent !== "Sin enlace Lovense activo; el movimiento del Quest no se envió.") {
       lovenseStatus.textContent = "Sin enlace Lovense activo; el movimiento del Quest no se envió.";
@@ -138,55 +133,52 @@ socket.on("solace-motion", (data) => {
   lastRemoteAt = now;
   lovenseStatus.textContent = `Recorrido ${strokeMin}–${strokeMax}% · velocidad ${thrust}/20.`;
 });
-let axisPointerId = null;
-function stopManualAxis() {
-  if (!manualAxisActive) return;
-  manualAxisActive = false;
-  axisPointerId = null;
-  lovenseAxis.classList.remove("is-active");
-  if (lovenseSocket?.connected && lovenseToyId) {
-    lovenseSocket.emit("basicapi_send_toy_command_ts", { command: "Function", action: "Stop", timeSec: 0, toy: lovenseToyId, apiVer: 1 });
-    lastRemoteAction = "Stop";
-    lovenseStatus.textContent = "Control manual detenido.";
-  }
-}
-function updateManualAxis(event) {
-  const bounds = lovenseAxis.getBoundingClientRect();
-  const x = Math.max(0, Math.min(1, (event.clientX - bounds.left) / bounds.width));
-  const y = Math.max(0, Math.min(1, (event.clientY - bounds.top) / bounds.height));
-  const center = Math.max(15, Math.min(85, Math.round((1 - y) * 100)));
-  const speed = Math.max(1, Math.min(20, Math.round(1 + x * 19)));
-  const strokeMin = center - 15;
-  const strokeMax = center + 15;
-  lovenseAxisKnob.style.left = `${x * 100}%`;
-  lovenseAxisKnob.style.top = `${y * 100}%`;
-  lovenseAxisValue.textContent = `Recorrido ${center}% · velocidad ${speed}/20`;
-  if (!manualAxisActive || !lovenseSocket?.connected || !lovenseToyId) {
-    if (manualAxisActive) lovenseStatus.textContent = "Conecta Lovense para usar el axis manual.";
-    return;
-  }
-  const action = `Stroke:${strokeMin}-${strokeMax},Thrusting:${speed}`;
-  const now = performance.now();
-  if (action === lastRemoteAction || now - lastRemoteAt < 150) return;
-  lovenseSocket.emit("basicapi_send_toy_command_ts", { command: "Function", action, timeSec: 0, toy: lovenseToyId, apiVer: 1 });
-  lastRemoteAction = action;
-  lastRemoteAt = now;
-  lovenseStatus.textContent = `Axis manual: recorrido ${strokeMin}–${strokeMax}% · velocidad ${speed}/20.`;
-}
-lovenseAxis?.addEventListener("pointerdown", (event) => {
-  event.preventDefault();
-  manualAxisActive = true;
-  axisPointerId = event.pointerId;
-  lovenseAxis.setPointerCapture(event.pointerId);
-  lovenseAxis.classList.add("is-active");
-  updateManualAxis(event);
+document.querySelectorAll(".haptic-axis").forEach((pad) => {
+  const hand = pad.dataset.hand;
+  const knob = pad.querySelector(".haptic-axis-knob");
+  const valueLabel = document.querySelector(`.haptic-axis-value[data-hand="${hand}"]`);
+  let pointerId = null;
+  let lastAxisSendAt = 0;
+  const update = (event, action) => {
+    const bounds = pad.getBoundingClientRect();
+    const x = Math.max(0, Math.min(1, (event.clientX - bounds.left) / bounds.width));
+    const y = Math.max(0, Math.min(1, (event.clientY - bounds.top) / bounds.height));
+    const axisIntensity = Math.max(0, Math.min(1, x));
+    const rhythm = Math.round(1500 - y * 1250);
+    knob.style.left = `${x * 100}%`;
+    knob.style.top = `${y * 100}%`;
+    valueLabel.textContent = `Intensidad ${Math.round(axisIntensity * 100)}% · ritmo ${rhythm <= 550 ? "rápido" : rhythm >= 1100 ? "lento" : "medio"}`;
+    const now = performance.now();
+    if (action === "adjust" && now - lastAxisSendAt < 120) return;
+    if (!socket.connected) { status.textContent = "Sin conexión con el servidor."; return; }
+    socket.emit("haptic", { action, hand, intensity: axisIntensity, duration: 160, pattern: "pulse", rhythm });
+    lastAxisSendAt = now;
+    status.textContent = `Axis ${hand}: intensidad ${Math.round(axisIntensity * 100)}%, ritmo ${rhythm} ms.`;
+  };
+  pad.addEventListener("pointerdown", (event) => {
+    event.preventDefault();
+    pointerId = event.pointerId;
+    pad.setPointerCapture(pointerId);
+    pad.classList.add("is-active");
+    locked[hand] = false;
+    const lockButton = document.querySelector(`.lock-button[data-hand="${hand}"]`);
+    lockButton.setAttribute("aria-pressed", "false");
+    lockButton.textContent = "🔒 Fijar apagado";
+    update(event, "start");
+  });
+  pad.addEventListener("pointermove", (event) => {
+    if (pointerId === event.pointerId) update(event, "adjust");
+  });
+  const finish = (event) => {
+    if (pointerId === null || (event.pointerId !== undefined && event.pointerId !== pointerId)) return;
+    pointerId = null;
+    pad.classList.remove("is-active");
+    if (socket.connected) socket.emit("haptic", { action: "stop", hand, intensity: 0, duration: 160, pattern: "pulse", rhythm: 600 });
+    status.textContent = `Axis ${hand}: vibración detenida.`;
+  };
+  pad.addEventListener("pointerup", finish);
+  pad.addEventListener("pointercancel", finish);
 });
-lovenseAxis?.addEventListener("pointermove", (event) => {
-  if (manualAxisActive && event.pointerId === axisPointerId) updateManualAxis(event);
-});
-lovenseAxis?.addEventListener("pointerup", stopManualAxis);
-lovenseAxis?.addEventListener("pointercancel", stopManualAxis);
-window.addEventListener("blur", stopManualAxis);
 lovensePosition?.addEventListener("input", () => { document.querySelector("#lovense-position-value").textContent = `${lovensePosition.value}%`; });
 lovenseButton?.addEventListener("click", async () => {
   const uid = document.querySelector("#lovense-uid").value.trim();
@@ -233,8 +225,6 @@ lovenseButton?.addEventListener("click", async () => {
     });
     lovenseSocket.on("disconnect", (reason) => {
       lovenseToyId = null;
-      manualAxisActive = false;
-      lovenseAxis.classList.remove("is-active");
       lastRemoteAction = "";
       motionBuffer.length = 0;
       clearTimeout(stopDebounceTimer);
