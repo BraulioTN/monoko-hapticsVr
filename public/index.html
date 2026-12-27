@@ -25,6 +25,13 @@
       <label>Empuje Solace Pro: <b id="lovense-position-value">50%</b>
         <input id="lovense-position" type="range" min="0" max="100" value="50">
       </label>
+      <label>Suavizado del movimiento
+        <select id="lovense-delay">
+          <option value="600">Corto · más reactivo</option>
+          <option value="1100" selected>Normal · equilibrado</option>
+          <option value="1700">Largo · más fluido</option>
+        </select>
+      </label>
       <button id="lovense-send-position">Probar empuje</button>
       <button id="lovense-stop" class="stop-button">Detener Solace Pro</button>
       <small>La persona debe escanear el QR en Lovense Remote. No compartas el QR con terceros.</small>
@@ -41,6 +48,23 @@
         <option value="300" selected>300 ms</option>
         <option value="600">600 ms</option>
         <option value="1000">1 segundo</option>
+      </select>
+    </label>
+    <label>Patrón de vibración
+      <select id="haptic-pattern">
+        <option value="constant">Constante</option>
+        <option value="pulse">Pulsos</option>
+        <option value="wave">Onda suave</option>
+        <option value="accelerate">Aceleración</option>
+        <option value="alternate">Alternado entre manos</option>
+        <option value="movement">Reacciona al movimiento</option>
+      </select>
+    </label>
+    <label>Ritmo
+      <select id="haptic-rhythm">
+        <option value="900">Lento</option>
+        <option value="600" selected>Normal</option>
+        <option value="350">Rápido</option>
       </select>
     </label>
     <div class="hand-controls">

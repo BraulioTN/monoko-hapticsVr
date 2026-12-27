@@ -2,6 +2,9 @@ const socket = window.monokoIo();
 const room = document.querySelector("#room");
 const status = document.querySelector("#status");
 const intensity = document.querySelector("#intensity");
+const duration = document.querySelector("#duration");
+const hapticPattern = document.querySelector("#haptic-pattern");
+const hapticRhythm = document.querySelector("#haptic-rhythm");
 const locked = { left: false, right: false };
 document.querySelector("#amount").textContent = intensity.value + "%";
 intensity.addEventListener("input", () => { document.querySelector("#amount").textContent = intensity.value + "%"; });
@@ -12,7 +15,13 @@ room.addEventListener("change", () => socket.emit("join", room.value.trim()));
 
 function send(hand, action) {
   if (!socket.connected) { status.textContent = "Sin conexión con el servidor."; return; }
-  socket.emit("haptic", { action, hand, intensity: Number(intensity.value) / 100, duration: 250 });
+  socket.emit("haptic", {
+    action, hand,
+    intensity: Number(intensity.value) / 100,
+    duration: Number(duration.value),
+    pattern: hapticPattern.value,
+    rhythm: Number(hapticRhythm.value)
+  });
   status.textContent = action === "stop" ? `Vibración ${hand === "both" ? "detenida" : "detenida: " + hand}.` : `Vibración activa: ${hand}.`;
 }
 function setLock(hand, value) {
@@ -42,8 +51,15 @@ const lovenseButton = document.querySelector("#lovense-link");
 const lovenseStatus = document.querySelector("#lovense-status");
 const lovenseQr = document.querySelector("#lovense-qr");
 const lovensePosition = document.querySelector("#lovense-position");
+const lovenseDelay = document.querySelector("#lovense-delay");
 let lastRemoteAction = "";
 let lastRemoteAt = 0;
+let stopDebounceTimer = null;
+const motionBuffer = [];
+function getMotionTuning() {
+  const windowMs = Math.max(400, Number(lovenseDelay?.value) || 1100);
+  return { windowMs, cooldownMs: Math.round(windowMs * 0.58) };
+}
 socket.on("solace-motion", (data) => {
   if (!lovenseSocket?.connected || !lovenseToyId) {
     if (lovenseStatus.textContent !== "Sin enlace Lovense activo; el movimiento del Quest no se envió.") {
@@ -52,6 +68,9 @@ socket.on("solace-motion", (data) => {
     return;
   }
   if (!data.active) {
+    motionBuffer.length = 0;
+    clearTimeout(stopDebounceTimer);
+    stopDebounceTimer = null;
     if (lastRemoteAction !== "Stop") {
       lovenseSocket.emit("basicapi_send_toy_command_ts", { command: "Function", action: "Stop", timeSec: 0, toy: lovenseToyId, apiVer: 1 });
       lovenseStatus.textContent = "Gatillo suelto: movimiento detenido.";
@@ -59,20 +78,58 @@ socket.on("solace-motion", (data) => {
     lastRemoteAction = "Stop";
     return;
   }
-  const position = Math.max(0, Math.min(100, Math.round(Number(data.position) || 50)));
-  const center = Math.max(10, Math.min(90, position));
-  const strokeMin = center - 10;
-  const strokeMax = center + 10;
-  const thrust = Math.max(1, Math.min(20, Math.round(Math.max(0.04, Number(data.speed) || 0) * 20)));
-  const action = `Stroke:${strokeMin}-${strokeMax},Thrusting:${thrust}`;
   const now = performance.now();
-  if (action === lastRemoteAction || now - lastRemoteAt < 150) return;
+  const { windowMs, cooldownMs } = getMotionTuning();
+  motionBuffer.push({
+    time: now,
+    speed: Number.isFinite(Number(data.speed)) ? Math.max(0, Math.min(1, Number(data.speed))) : 0,
+    minPos: Number.isFinite(Number(data.minPos)) ? Math.max(0, Math.min(100, Number(data.minPos))) : Number(data.position) || 0,
+    maxPos: Number.isFinite(Number(data.maxPos)) ? Math.max(0, Math.min(100, Number(data.maxPos))) : Number(data.position) || 0
+  });
+  while (motionBuffer.length && now - motionBuffer[0].time > windowMs) motionBuffer.shift();
+  let speedTotal = 0;
+  let strokeMin = 100;
+  let strokeMax = 0;
+  for (const sample of motionBuffer) {
+    speedTotal += sample.speed;
+    strokeMin = Math.min(strokeMin, sample.minPos);
+    strokeMax = Math.max(strokeMax, sample.maxPos);
+  }
+  const speed = motionBuffer.length ? speedTotal / motionBuffer.length : 0;
+  if (speed < 0.06) {
+    if (!stopDebounceTimer && lastRemoteAction !== "Stop") {
+      stopDebounceTimer = setTimeout(() => {
+        if (lovenseSocket?.connected && lovenseToyId && lastRemoteAction !== "Stop") {
+          lovenseSocket.emit("basicapi_send_toy_command_ts", { command: "Function", action: "Stop", timeSec: 0, toy: lovenseToyId, apiVer: 1 });
+          lastRemoteAction = "Stop";
+          lovenseStatus.textContent = "Mando quieto: pausa.";
+        }
+        stopDebounceTimer = null;
+      }, 350);
+    }
+    return;
+  }
+  clearTimeout(stopDebounceTimer);
+  stopDebounceTimer = null;
+
+  strokeMin = Math.max(0, Math.min(70, Math.round(strokeMin)));
+  strokeMax = Math.max(30, Math.min(100, Math.round(strokeMax)));
+  if (strokeMax - strokeMin < 30) {
+    const center = Math.round((strokeMin + strokeMax) / 2);
+    strokeMin = Math.max(0, Math.min(70, center - 15));
+    strokeMax = strokeMin + 30;
+  }
+  strokeMin = Math.max(0, Math.min(70, Math.round(strokeMin / 5) * 5));
+  strokeMax = Math.max(strokeMin + 30, Math.min(100, Math.round(strokeMax / 5) * 5));
+  const thrust = Math.max(1, Math.min(20, Math.round(speed * 20)));
+  const action = `Stroke:${strokeMin}-${strokeMax},Thrusting:${thrust}`;
+  if (action === lastRemoteAction || now - lastRemoteAt < cooldownMs) return;
   lovenseSocket.emit("basicapi_send_toy_command_ts", {
-    command: "Function", action, timeSec: 0, stopPrevious: 1, toy: lovenseToyId, apiVer: 1
+    command: "Function", action, timeSec: 0, toy: lovenseToyId, apiVer: 1
   });
   lastRemoteAction = action;
   lastRemoteAt = now;
-  lovenseStatus.textContent = `Mando: ${position}%; recorrido ${strokeMin}–${strokeMax}; velocidad ${thrust}/20.`;
+  lovenseStatus.textContent = `Recorrido ${strokeMin}–${strokeMax}% · velocidad ${thrust}/20.`;
 });
 let lovenseSocket = null;
 let lovenseToyId = null;
@@ -123,6 +180,9 @@ lovenseButton?.addEventListener("click", async () => {
     lovenseSocket.on("disconnect", (reason) => {
       lovenseToyId = null;
       lastRemoteAction = "";
+      motionBuffer.length = 0;
+      clearTimeout(stopDebounceTimer);
+      stopDebounceTimer = null;
       lovenseStatus.textContent = `Lovense se desconectó (${reason}); intentando reconectar…`;
     });
     lovenseSocket.io.on("reconnect_attempt", (attempt) => {

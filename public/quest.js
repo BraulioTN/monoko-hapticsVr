@@ -8,10 +8,24 @@ const pressedControllers = new Set();
 let lastControllerY = null;
 let lastMotionAt = 0;
 let previousPoseTime = 0;
+const recentPositions = [];
+const controllerMotionSamples = { left: null, right: null };
 let renderFrame = 0;
 let hapticVisualIntensity = 0;
 let smoothedSpeed = 0;
+let hapticPinkMix = 0;
+let hapticPulseWave = 0;
+let pulseWaveRing = null;
+let pulseWaveMaterial = null;
+let shockwaveProgress = 0;
+let shockwaveStrength = 0;
 const socket = io();
+function triggerFloorPulse(intensity = 0.7) {
+  if (!pulseWaveRing) return;
+  shockwaveProgress = 0.01;
+  shockwaveStrength = Math.max(shockwaveStrength, Math.max(0.2, Math.min(1, Number(intensity) || 0.7)));
+  pulseWaveRing.visible = true;
+}
 function setSafeStatus(message) {
   if (!session) status.textContent = message;
 }
@@ -58,11 +72,13 @@ function stopSource(source) {
 }
 
 const holdTimers = new Map();
+const movementSpeedByHand = { left: 0, right: 0 };
 function stopHold(hand) {
   const hands = hand === "both" ? ["left", "right"] : [hand];
   for (const side of hands) {
     clearInterval(holdTimers.get(side));
     holdTimers.delete(side);
+    movementSpeedByHand[side] = 0;
     for (const source of session?.inputSources || []) if (source.handedness === side) stopSource(source);
   }
 }
@@ -71,11 +87,36 @@ function startHold(data) {
   const hands = data.hand === "both" ? ["left", "right"] : [data.hand];
   for (const hand of hands) {
     clearInterval(holdTimers.get(hand));
-    const pulse = () => {
-      for (const source of session.inputSources) if (source.handedness === hand) pulseSource(source, data.intensity, 250);
+    const startedAt = performance.now();
+    const rhythm = Math.max(250, Number(data.rhythm) || 600);
+    const pattern = data.pattern || "constant";
+    const tick = () => {
+      if (!session) return;
+      const now = performance.now();
+      const phase = ((now - startedAt) % rhythm) / rhythm;
+      let level = Math.max(0, Math.min(1, Number(data.intensity) || 0));
+      let active = true;
+      hapticPinkMix = Math.max(hapticPinkMix, 0.85);
+      hapticVisualIntensity = Math.max(hapticVisualIntensity, level);
+      if (now - startedAt > 0 && Math.floor((now - startedAt) / rhythm) > Math.floor((now - startedAt - 120) / rhythm)) {
+        hapticPulseWave = 1;
+        triggerFloorPulse(level);
+      }
+      if (pattern === "pulse") active = phase < 0.32;
+      else if (pattern === "wave") level *= 0.15 + 0.85 * (0.5 + 0.5 * Math.sin(phase * Math.PI * 2));
+      else if (pattern === "accelerate") level *= Math.min(1, (now - startedAt) / 5000);
+      else if (pattern === "alternate") {
+        const leftHalf = phase < 0.5;
+        active = hand === "left" ? leftHalf : !leftHalf;
+      } else if (pattern === "movement") level *= 0.12 + 0.88 * movementSpeedByHand[hand];
+      for (const source of session.inputSources) {
+        if (source.handedness !== hand) continue;
+        if (active) pulseSource(source, level, Math.min(180, Number(data.duration) || 150));
+        else stopSource(source);
+      }
     };
-    pulse();
-    holdTimers.set(hand, setInterval(pulse, 200));
+    tick();
+    holdTimers.set(hand, setInterval(tick, 120));
   }
 }
 
@@ -92,8 +133,8 @@ socket.on("haptic", (data) => {
       (data.hand === "right" && source.handedness === "right");
     if (!matches) continue;
     if (data.action === "stop") { stopHold(data.hand); stopSource(source); hapticVisualIntensity = 0; }
-    else if (data.action === "start") { startHold(data); hapticVisualIntensity = Math.max(hapticVisualIntensity, data.intensity); }
-    else { found = pulseSource(source, data.intensity, data.duration) || found; hapticVisualIntensity = Math.max(hapticVisualIntensity, data.intensity); }
+    else if (data.action === "start") { startHold(data); hapticVisualIntensity = Math.max(hapticVisualIntensity, data.intensity); hapticPinkMix = 1; }
+    else { found = pulseSource(source, data.intensity, data.duration) || found; hapticVisualIntensity = Math.max(hapticVisualIntensity, data.intensity); hapticPinkMix = 1; hapticPulseWave = 1; triggerFloorPulse(data.intensity); }
   }
   if (!found && data.action !== "stop") {
     setSafeStatus("Orden recibida, pero el navegador no expone hápticos compatibles.");
@@ -127,13 +168,25 @@ document.querySelector("#start").addEventListener("click", async () => {
     renderer.toneMappingExposure = 1.15;
     camera = new THREE.PerspectiveCamera();
     scene.add(new THREE.HemisphereLight(0xdbeafe, 0x1e1b4b, 1.5));
-    const particleCount = 24;
+    const particleCanvas = document.createElement("canvas");
+    particleCanvas.width = 64;
+    particleCanvas.height = 64;
+    const particleContext = particleCanvas.getContext("2d");
+    const particleGradient = particleContext.createRadialGradient(32, 32, 2, 32, 32, 32);
+    particleGradient.addColorStop(0, "rgba(255,240,248,1)");
+    particleGradient.addColorStop(0.38, "rgba(255,110,180,0.82)");
+    particleGradient.addColorStop(0.72, "rgba(244,114,182,0.2)");
+    particleGradient.addColorStop(1, "rgba(244,114,182,0)");
+    particleContext.fillStyle = particleGradient;
+    particleContext.fillRect(0, 0, 64, 64);
+    const softParticleTexture = new THREE.CanvasTexture(particleCanvas);
+    const particleCount = 48;
     const particlePositions = new Float32Array(particleCount * 3);
     const particleVelocity = Array.from({ length: particleCount }, () => new THREE.Vector3());
     for (let i = 0; i < particleCount; i++) particlePositions[i * 3 + 1] = -100;
     const particleGeometry = new THREE.BufferGeometry();
     particleGeometry.setAttribute("position", new THREE.BufferAttribute(particlePositions, 3));
-    const particleMaterial = new THREE.PointsMaterial({ color: 0xff4f9a, size: 0.03, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
+    const particleMaterial = new THREE.PointsMaterial({ color: 0xff7ac6, map: softParticleTexture, size: 0.045, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
     scene.add(new THREE.Points(particleGeometry, particleMaterial));
     const grid = new THREE.GridHelper(8, 24, 0x5149a5, 0x252344);
     grid.material.transparent = true; grid.material.opacity = 0.28; scene.add(grid);
@@ -141,6 +194,12 @@ document.querySelector("#start").addEventListener("click", async () => {
     platform.rotation.x = -Math.PI / 2; platform.position.y = 0.01; scene.add(platform);
     const innerPlatform = new THREE.Mesh(new THREE.RingGeometry(0.34, 0.355, 48), new THREE.MeshBasicMaterial({ color: 0xf472b6, side: THREE.DoubleSide, transparent: true, opacity: 0.3 }));
     innerPlatform.rotation.x = -Math.PI / 2; innerPlatform.position.y = 0.012; scene.add(innerPlatform);
+    pulseWaveMaterial = new THREE.MeshBasicMaterial({ color: 0xff5cb8, side: THREE.DoubleSide, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
+    pulseWaveRing = new THREE.Mesh(new THREE.RingGeometry(0.36, 0.41, 48), pulseWaveMaterial);
+    pulseWaveRing.rotation.x = -Math.PI / 2;
+    pulseWaveRing.position.y = 0.018;
+    pulseWaveRing.visible = false;
+    scene.add(pulseWaveRing);
     const starCount = 180;
     const starPositions = new Float32Array(starCount * 3);
     for (let i = 0; i < starCount; i++) {
@@ -155,6 +214,17 @@ document.querySelector("#start").addEventListener("click", async () => {
     starGeometry.setAttribute("position", new THREE.BufferAttribute(starPositions, 3));
     const starField = new THREE.Points(starGeometry, new THREE.PointsMaterial({ color: 0xc7d2fe, size: 0.025, transparent: true, opacity: 0.55, depthWrite: false }));
     scene.add(starField);
+    const idlePinkColor = new THREE.Color(0x818cf8);
+    const activePinkColor = new THREE.Color(0xff5cb8);
+    const softPinkColor = new THREE.Color(0xffb3de);
+    const idleGridColor = new THREE.Color(0x252344);
+    const activeGridColor = new THREE.Color(0x5a183b);
+    const idleSceneColor = new THREE.Color(0x090b16);
+    const pinkSceneColor = new THREE.Color(0x220b1b);
+    const markerIdleColor = new THREE.Color(0x94a3b8);
+    const markerIdleEmissive = new THREE.Color(0x334155);
+    const coreIdleColor = new THREE.Color(0xa5b4fc);
+    const outerIdleColor = new THREE.Color(0xc084fc);
     const guide = new THREE.Group();
     guide.position.set(0.25, 0, -0.8);
     const railMaterial = new THREE.MeshBasicMaterial({ color: 0x818cf8, transparent: true, opacity: 0.2 });
@@ -189,6 +259,16 @@ document.querySelector("#start").addEventListener("click", async () => {
     scene.add(guide);
     const controllerModels = [renderer.xr.getController(0), renderer.xr.getController(1)];
     for (const model of controllerModels) {
+      model.addEventListener("connected", (event) => {
+        model.userData.handedness = event.data?.handedness;
+      });
+      model.addEventListener("disconnected", () => {
+        const hand = model.userData.handedness;
+        if (hand === "left" || hand === "right") {
+          controllerMotionSamples[hand] = null;
+          movementSpeedByHand[hand] = 0;
+        }
+      });
       const grip = new THREE.Mesh(new THREE.CapsuleGeometry(0.025, 0.11, 6, 12), new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.45, roughness: 0.3 }));
       grip.rotation.x = Math.PI / 2;
       model.add(grip);
@@ -202,6 +282,7 @@ document.querySelector("#start").addEventListener("click", async () => {
         solaceArmed = true;
         lastControllerY = null;
         previousPoseTime = 0;
+        recentPositions.length = 0;
         setVisualArmedState(true);
       });
       model.addEventListener("selectend", () => {
@@ -210,6 +291,7 @@ document.querySelector("#start").addEventListener("click", async () => {
         solaceArmed = Boolean(activeController);
         lastControllerY = null;
         previousPoseTime = 0;
+        recentPositions.length = 0;
         if (!solaceArmed) {
           setVisualArmedState(false);
           if (socket.connected) socket.emit("solace-motion", { speed: 0, active: false });
@@ -220,24 +302,69 @@ document.querySelector("#start").addEventListener("click", async () => {
     await renderer.xr.setSession(session);
     renderer.setAnimationLoop((time, frame) => {
       renderFrame++;
-      hapticVisualIntensity *= 0.94;
-      const energyLevel = Math.max(smoothedSpeed, hapticVisualIntensity);
-      particleMaterial.opacity = Math.min(0.95, hapticVisualIntensity * 1.25);
-      particleMaterial.size = 0.018 + hapticVisualIntensity * 0.03;
+      for (const model of controllerModels) {
+        const hand = model.userData.handedness;
+        if ((hand !== "left" && hand !== "right") || !model.visible) continue;
+        const currentY = model.position.y;
+        const previous = controllerMotionSamples[hand];
+        if (previous) {
+          const sampleDt = Math.max(0.001, (time - previous.time) / 1000);
+          const sampleSpeed = Math.min(1, Math.abs(currentY - previous.y) / sampleDt / 0.85);
+          movementSpeedByHand[hand] = movementSpeedByHand[hand] * 0.7 + sampleSpeed * 0.3;
+        }
+        controllerMotionSamples[hand] = { y: currentY, time };
+      }
+      hapticVisualIntensity *= hapticPinkMix > 0.25 ? 0.985 : 0.93;
+      hapticPinkMix = Math.max(0, hapticPinkMix - (hapticVisualIntensity > 0.12 ? 0.004 : 0.025));
+      hapticPulseWave *= 0.92;
+      const activePink = Math.max(hapticPinkMix, Math.min(1, hapticVisualIntensity * 1.15));
+      const energyLevel = Math.max(smoothedSpeed * 0.65, hapticVisualIntensity);
+      particleMaterial.opacity = Math.min(0.92, activePink * 0.82 + hapticPulseWave * 0.18);
+      particleMaterial.size = 0.032 + activePink * 0.025 + hapticPulseWave * 0.012;
       const positions = particleGeometry.attributes.position.array;
-      // Update particle simulation at 20 Hz instead of every XR frame.
+      // Keep the decorative particle simulation at about 20 Hz for Quest performance.
       for (let i = 0; i < particleCount; i++) {
         const j = i * 3;
-        if (positions[j + 1] < -10 && hapticVisualIntensity > 0.12 && renderFrame % 4 === 0 && Math.random() < hapticVisualIntensity * 0.35) {
-          positions[j] = (Math.random() - 0.5) * 0.5; positions[j + 1] = 0.75 + Math.random() * 0.65; positions[j + 2] = -0.8 + (Math.random() - 0.5) * 0.25;
-          particleVelocity[i].set((Math.random() - 0.5) * 0.5, 0.5 + hapticVisualIntensity * 2, (Math.random() - 0.5) * 0.4);
+        if (positions[j + 1] < -10 && activePink > 0.12 && renderFrame % 4 === 0 && Math.random() < 0.08 + activePink * 0.18) {
+          positions[j] = (Math.random() - 0.5) * 1.1; positions[j + 1] = 0.55 + Math.random() * 0.9; positions[j + 2] = -0.8 + (Math.random() - 0.5) * 0.7;
+          particleVelocity[i].set((Math.random() - 0.5) * 0.16, 0.22 + activePink * 0.5, (Math.random() - 0.5) * 0.16);
         }
         if (positions[j + 1] >= -10 && renderFrame % 4 === 0) {
-          positions[j] += particleVelocity[i].x * 0.016; positions[j + 1] += particleVelocity[i].y * 0.016; positions[j + 2] += particleVelocity[i].z * 0.016;
-          if (positions[j + 1] > 2.5) positions[j + 1] = -100;
+          positions[j] += particleVelocity[i].x + Math.sin(time * 0.0018 + i) * 0.002;
+          positions[j + 1] += particleVelocity[i].y * 0.012;
+          positions[j + 2] += particleVelocity[i].z + Math.cos(time * 0.0015 + i) * 0.002;
+          particleVelocity[i].y *= 0.992;
+          if (positions[j + 1] > 2.4 || particleVelocity[i].y < 0.04) positions[j + 1] = -100;
         }
       }
       if (renderFrame % 4 === 0) particleGeometry.attributes.position.needsUpdate = true;
+      if (renderFrame % 4 === 0) {
+        platform.material.color.copy(idlePinkColor).lerp(activePinkColor, activePink);
+        innerPlatform.material.color.copy(softPinkColor).lerp(activePinkColor, activePink);
+        railMaterial.color.copy(idlePinkColor).lerp(activePinkColor, activePink);
+        grid.material.color.copy(idleGridColor).lerp(activeGridColor, activePink * 0.85);
+        scene.fog.color.copy(idleSceneColor).lerp(pinkSceneColor, activePink * 0.45);
+        markerMat.color.copy(markerIdleColor).lerp(softPinkColor, activePink);
+        markerMat.emissive.copy(markerIdleEmissive).lerp(activePinkColor, activePink);
+        markerMat.emissiveIntensity = 0.8 + activePink * 0.95 + hapticPulseWave * 0.35;
+        coreRail.material.color.copy(coreIdleColor).lerp(activePinkColor, activePink);
+        halo.material.color.copy(idlePinkColor).lerp(activePinkColor, activePink);
+        outerHalo.material.color.copy(outerIdleColor).lerp(softPinkColor, activePink);
+      }
+      if (shockwaveProgress > 0) {
+        shockwaveProgress += 0.024;
+        if (shockwaveProgress >= 1) {
+          shockwaveProgress = 0;
+          shockwaveStrength = 0;
+          pulseWaveRing.visible = false;
+          pulseWaveMaterial.opacity = 0;
+        } else {
+          const easeOut = 1 - Math.pow(1 - shockwaveProgress, 3);
+          const scale = 0.85 + easeOut * 2.2;
+          pulseWaveRing.scale.set(scale, scale, 1);
+          pulseWaveMaterial.opacity = (1 - shockwaveProgress) * 0.72 * shockwaveStrength;
+        }
+      }
       halo.rotation.z += 0.02 + energyLevel * 0.12;
       outerHalo.rotation.x -= 0.015 + energyLevel * 0.08;
       marker.scale.setScalar(1 + energyLevel * 0.24);
@@ -252,10 +379,18 @@ document.querySelector("#start").addEventListener("click", async () => {
       const clampedY = Math.max(0.7, Math.min(1.4, y));
       markerGroup.position.set(0.25, clampedY, -0.8);
       const position = Math.round(((clampedY - 0.7) / 0.7) * 100);
+      recentPositions.push({ time, position });
+      while (recentPositions.length && time - recentPositions[0].time > 1200) recentPositions.shift();
+      let minPos = 100;
+      let maxPos = 0;
+      for (const sample of recentPositions) {
+        minPos = Math.min(minPos, sample.position);
+        maxPos = Math.max(maxPos, sample.position);
+      }
       if (lastControllerY !== null) {
         const dt = Math.max(0.001, (time - previousPoseTime) / 1000);
-        const speed = Math.min(1, Math.abs(y - lastControllerY) / dt / 1.2);
-        smoothedSpeed = smoothedSpeed * 0.72 + speed * 0.28;
+        const rawSpeed = Math.min(1, Math.abs(y - lastControllerY) / dt / 0.85);
+        smoothedSpeed = smoothedSpeed * 0.78 + rawSpeed * 0.22;
         hapticVisualIntensity = Math.max(hapticVisualIntensity, smoothedSpeed * 0.72);
         const hue = 0.92 - smoothedSpeed * 0.42;
         if (renderFrame % 4 === 0) {
@@ -263,8 +398,8 @@ document.querySelector("#start").addEventListener("click", async () => {
           markerMat.emissive.setHSL(hue, 0.85, 0.35);
           coreRail.material.color.setHSL(hue, 0.9, 0.62);
         }
-        if (time - lastMotionAt >= 100) {
-          if (socket.connected) socket.emit("solace-motion", { speed, position, active: true });
+        if (time - lastMotionAt >= 180) {
+          if (socket.connected) socket.emit("solace-motion", { speed: smoothedSpeed, position, minPos, maxPos, active: true });
           lastMotionAt = time;
         }
       } else lastMotionAt = time;
@@ -280,6 +415,15 @@ document.querySelector("#start").addEventListener("click", async () => {
       solaceArmed = false;
       pressedControllers.clear();
       activeController = null;
+      recentPositions.length = 0;
+      controllerMotionSamples.left = null;
+      controllerMotionSamples.right = null;
+      movementSpeedByHand.left = 0;
+      movementSpeedByHand.right = 0;
+      shockwaveProgress = 0;
+      shockwaveStrength = 0;
+      if (pulseWaveRing) pulseWaveRing.visible = false;
+      if (pulseWaveMaterial) pulseWaveMaterial.opacity = 0;
       if (socket.connected) socket.emit("solace-motion", { speed: 0, active: false });
       session = null;
       renderer.setAnimationLoop(null);

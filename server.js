@@ -122,15 +122,19 @@ io.on("connection", (socket) => {
       hand: data.hand,
       intensity: Math.max(0, Math.min(1, Number(data.intensity) || 0)),
       duration: Math.max(50, Math.min(2000, Number(data.duration) || 250)),
-      action: ["stop", "start", "pulse"].includes(data.action) ? data.action : "pulse"
+        rhythm: Math.max(250, Math.min(1500, Number(data.rhythm) || 600)),
+        pattern: ["constant", "pulse", "wave", "accelerate", "alternate", "movement"].includes(data.pattern) ? data.pattern : "constant",
+        action: ["stop", "start", "pulse"].includes(data.action) ? data.action : "pulse"
     });
   });
 
   socket.on("solace-motion", (data) => {
-    if (!socket.data.room || socket.data.role !== "quest" || !data || typeof data.speed !== "number") return;
+    if (!socket.data.room || socket.data.role !== "quest" || !data || !Number.isFinite(data.speed)) return;
     const speed = Math.max(0, Math.min(1, data.speed));
     const position = Math.max(0, Math.min(100, Number(data.position) || 0));
-    socket.to(socket.data.room).emit("solace-motion", { speed, position, active: data.active === true });
+    const minPos = Math.max(0, Math.min(100, Number(data.minPos) || 0));
+    const maxPos = Math.max(minPos, Math.min(100, Number(data.maxPos) || position));
+    socket.to(socket.data.room).emit("solace-motion", { speed, position, minPos, maxPos, active: data.active === true });
   });
 
   socket.on("disconnect", () => {
