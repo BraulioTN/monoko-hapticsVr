@@ -13,6 +13,12 @@ const solaceConfig = { axis: "y", mode: "manual", rangeMin: 10, rangeMax: 90, sp
 let solaceModeStartedAt = 0;
 let solaceSessionEndsAt = 0;
 let remoteMotionActive = false;
+let lastUsedController = null;
+let xrMenuCanvas = null;
+let xrMenuContext = null;
+let xrMenuTexture = null;
+let xrMenuMesh = null;
+const xrMenuState = { open: false, selected: 0 };
 let lastMotionAt = 0;
 let previousPoseTime = 0;
 const recentPositions = [];
@@ -90,10 +96,55 @@ function syncSolaceControls() {
   pauseButton.textContent = solaceConfig.paused ? "Reanudar Solace" : "Pausar Solace";
 }
 const xrUiInputState = new WeakMap();
+const xrMenuRows = ["Modo", "Eje", "Recorrido", "Tope velocidad", "Curva", "Filtro", "Límite sesión", "Pausa", "Recentrar"];
+function xrMenuValue(index) {
+  return [solaceConfig.mode, solaceConfig.axis.toUpperCase(), `${solaceConfig.rangeMin}–${solaceConfig.rangeMax}%`, `${Math.round(solaceConfig.speedCap * 100)}%`, solaceConfig.curve, `${Math.round(solaceConfig.deadzone * 1000)} mm`, solaceConfig.sessionLimit ? `${solaceConfig.sessionLimit} min` : "Off", solaceConfig.paused ? "Pausado" : "Activo", "A/X"] [index];
+}
+function drawSolaceXrMenu() {
+  if (!xrMenuContext || !xrMenuTexture) return;
+  const ctx = xrMenuContext;
+  ctx.clearRect(0, 0, 768, 900);
+  ctx.fillStyle = "rgba(18,20,38,0.96)"; ctx.fillRect(0, 0, 768, 900);
+  ctx.strokeStyle = "#a78bfa"; ctx.lineWidth = 8; ctx.strokeRect(8, 8, 752, 884);
+  ctx.fillStyle = "#f4eaff"; ctx.font = "bold 46px sans-serif"; ctx.fillText("AJUSTES SOLACE", 42, 68);
+  ctx.fillStyle = "#cbd5e1"; ctx.font = "26px sans-serif"; ctx.fillText("Stick: navegar / ajustar   A/X: activar   B/Y: cerrar", 42, 110);
+  xrMenuRows.forEach((label, index) => {
+    const y = 145 + index * 78;
+    ctx.fillStyle = index === xrMenuState.selected ? "#55418c" : "#242944";
+    ctx.fillRect(28, y, 712, 66);
+    ctx.fillStyle = index === xrMenuState.selected ? "#ffffff" : "#d7daf0";
+    ctx.font = index === xrMenuState.selected ? "bold 29px sans-serif" : "27px sans-serif";
+    ctx.fillText(`${index === xrMenuState.selected ? "› " : "  "}${label}`, 48, y + 42);
+    ctx.textAlign = "right"; ctx.fillStyle = "#f9a8d4"; ctx.fillText(xrMenuValue(index), 710, y + 42); ctx.textAlign = "left";
+  });
+  xrMenuTexture.needsUpdate = true;
+}
+function adjustXrMenu(direction) {
+  const cycle = (items, current) => items[(items.indexOf(current) + direction + items.length) % items.length];
+  switch (xrMenuState.selected) {
+    case 0: solaceConfig.mode = cycle(["manual", "pulse", "wave", "escalate"], solaceConfig.mode); solaceModeStartedAt = performance.now(); break;
+    case 1: solaceConfig.axis = cycle(["y", "z", "yz"], solaceConfig.axis); if (activeController) controlCenterValue = readControllerAxis(activeController); lastControllerValue = null; recentPositions.length = 0; break;
+    case 2: {
+      const ranges = [[0, 100], [10, 90], [20, 80], [40, 70]];
+      const current = ranges.findIndex((range) => range[0] === solaceConfig.rangeMin && range[1] === solaceConfig.rangeMax);
+      const next = ranges[(Math.max(-1, current) + direction + ranges.length) % ranges.length];
+      solaceConfig.rangeMin = next[0]; solaceConfig.rangeMax = next[1]; break;
+    }
+    case 3: solaceConfig.speedCap = Math.max(0.15, Math.min(1, solaceConfig.speedCap + direction * 0.05)); break;
+    case 4: solaceConfig.curve = cycle(["soft", "linear", "aggressive"], solaceConfig.curve); break;
+    case 5: solaceConfig.deadzone = cycle([0.001, 0.002, 0.004], Number(solaceConfig.deadzone)); break;
+    case 6: solaceConfig.sessionLimit = cycle([0, 10, 20, 30], Number(solaceConfig.sessionLimit)); if (session) solaceSessionEndsAt = solaceConfig.sessionLimit ? performance.now() + solaceConfig.sessionLimit * 60000 : 0; break;
+    case 7: updateSolacePause(!solaceConfig.paused); break;
+    case 8: {
+      const controller = activeController || lastUsedController;
+      if (controller) { controlCenterValue = readControllerAxis(controller); lastControllerValue = null; recentPositions.length = 0; status.textContent = "Centro Solace recalibrado."; }
+      break;
+    }
+  }
+  saveSolaceConfig(); syncSolaceControls(); drawSolaceXrMenu();
+}
 function navigateSolaceMenu(frame) {
-  if (!session || !session.domOverlayState || !frame) return;
-  const details = document.querySelector("#solace-xr-settings");
-  const root = document.querySelector("#xr-overlay");
+  if (!session || !frame) return;
   for (const source of session.inputSources) {
     const pad = source.gamepad;
     if (!pad) continue;
@@ -102,47 +153,22 @@ function navigateSolaceMenu(frame) {
     const primary = Boolean(pad.buttons[3] && pad.buttons[3].pressed);
     const secondary = Boolean(pad.buttons[4] && pad.buttons[4].pressed);
     if (secondary && !prior.secondary) {
-      details.open = !details.open;
-      if (details.open) {
-        const first = root.querySelector("select, input, button");
-        if (first) first.focus();
-        document.querySelector("#solace-vr-readout").textContent = "Menú abierto · stick para navegar · A/X para activar · B/Y para cerrar.";
-      } else {
-        document.querySelector("#solace-vr-readout").textContent = "Menú cerrado · mantén el gatillo para controlar el Solace.";
-      }
+      xrMenuState.open = !xrMenuState.open;
+      if (xrMenuMesh) xrMenuMesh.visible = xrMenuState.open;
+      if (xrMenuState.open) drawSolaceXrMenu();
     }
-    if (primary && !prior.primary && details.open) {
-      const controls = Array.from(root.querySelectorAll("select, input, button")).filter((element) => !element.disabled);
-      let focused = controls.indexOf(document.activeElement);
-      if (focused < 0 && controls.length) { focused = 0; controls[0].focus(); }
-      const element = controls[focused];
-      if (element && element.tagName === "SELECT") {
-        element.selectedIndex = (element.selectedIndex + 1) % element.options.length;
-        element.dispatchEvent(new Event("change", { bubbles: true }));
-      } else if (element && element.tagName === "BUTTON") element.click();
-    }
-    if (details.open && pad.axes && pad.axes.length >= 2) {
+    if (primary && !prior.primary && xrMenuState.open) adjustXrMenu(1);
+    if (xrMenuState.open && pad.axes && pad.axes.length >= 2) {
       const x = pad.axes[pad.axes.length - 2];
       const y = pad.axes[pad.axes.length - 1];
       const now = performance.now();
-      const controls = Array.from(root.querySelectorAll("select, input, button")).filter((element) => !element.disabled);
       if (Math.abs(y) > 0.65 && now - prior.lastNavAt > 280) {
-        let index = controls.indexOf(document.activeElement);
-        index = (index + (y < 0 ? 1 : -1) + controls.length) % controls.length;
-        controls[index].focus();
+        xrMenuState.selected = (xrMenuState.selected + (y < 0 ? 1 : -1) + xrMenuRows.length) % xrMenuRows.length;
+        drawSolaceXrMenu();
         prior.lastNavAt = now;
       }
       if (Math.abs(x) > 0.65 && now - prior.lastAdjustAt > 180) {
-        const element = document.activeElement;
-        const direction = x > 0 ? 1 : -1;
-        if (element && element.tagName === "INPUT" && element.type === "range") {
-          element.value = String(Math.max(Number(element.min), Math.min(Number(element.max), Number(element.value) + direction * Number(element.step || 1))));
-          element.dispatchEvent(new Event("input", { bubbles: true }));
-          element.dispatchEvent(new Event("change", { bubbles: true }));
-        } else if (element && element.tagName === "SELECT") {
-          element.selectedIndex = Math.max(0, Math.min(element.options.length - 1, element.selectedIndex + direction));
-          element.dispatchEvent(new Event("change", { bubbles: true }));
-        }
+        adjustXrMenu(x > 0 ? 1 : -1);
         prior.lastAdjustAt = now;
       }
     }
@@ -175,8 +201,9 @@ document.querySelector("#solace-max").addEventListener("input", (event) => {
 document.querySelector("#solace-cap").addEventListener("input", (event) => { solaceConfig.speedCap = Number(event.target.value) / 100; saveSolaceConfig(); syncSolaceControls(); });
 document.querySelector("#solace-toggle-pause").addEventListener("click", () => updateSolacePause(!solaceConfig.paused));
 document.querySelector("#solace-recenter").addEventListener("click", () => {
-  if (activeController) {
-    controlCenterValue = readControllerAxis(activeController);
+  const controller = activeController || lastUsedController;
+  if (controller) {
+    controlCenterValue = readControllerAxis(controller);
     lastControllerValue = null;
     recentPositions.length = 0;
     status.textContent = "Centro Solace recalibrado.";
@@ -336,15 +363,12 @@ document.querySelector("#start").addEventListener("click", async () => {
   try {
     const supported = await navigator.xr.isSessionSupported("immersive-vr");
     if (!supported) throw new Error("immersive-vr no está disponible");
-    const overlayRoot = document.querySelector("#xr-overlay");
     session = await navigator.xr.requestSession("immersive-vr", {
-      optionalFeatures: ["local-floor", "dom-overlay"],
-      domOverlay: { root: overlayRoot }
+      optionalFeatures: ["local-floor"]
     });
-    const overlayAvailable = Boolean(session.domOverlayState);
-    document.body.classList.toggle("xr-active", overlayAvailable);
+    document.body.classList.remove("xr-active");
     document.querySelector("#solace-xr-settings").open = false;
-    if (overlayAvailable) overlayRoot.addEventListener("beforexrselect", (event) => event.preventDefault());
+    xrMenuState.open = false;
     solaceSessionEndsAt = solaceConfig.sessionLimit ? performance.now() + solaceConfig.sessionLimit * 60000 : 0;
     hapticVisualIntensity = 0;
     smoothedSpeed = 0;
@@ -365,6 +389,20 @@ document.querySelector("#start").addEventListener("click", async () => {
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.15;
     camera = new THREE.PerspectiveCamera();
+    scene.add(camera);
+    xrMenuCanvas = document.createElement("canvas");
+    xrMenuCanvas.width = 768;
+    xrMenuCanvas.height = 900;
+    xrMenuContext = xrMenuCanvas.getContext("2d");
+    xrMenuTexture = new THREE.CanvasTexture(xrMenuCanvas);
+    xrMenuMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.76, 0.9),
+      new THREE.MeshBasicMaterial({ map: xrMenuTexture, transparent: true, side: THREE.DoubleSide, depthTest: false })
+    );
+    xrMenuMesh.position.set(0.53, 0.02, -1.15);
+    xrMenuMesh.renderOrder = 1000;
+    xrMenuMesh.visible = false;
+    camera.add(xrMenuMesh);
     scene.add(new THREE.HemisphereLight(0xdbeafe, 0x1e1b4b, 1.5));
     const particleCanvas = document.createElement("canvas");
     particleCanvas.width = 64;
@@ -485,6 +523,7 @@ document.querySelector("#start").addEventListener("click", async () => {
       model.addEventListener("selectstart", () => {
         pressedControllers.add(model);
         activeController = model;
+        lastUsedController = model;
         controlCenterValue = readControllerAxis(model);
         solaceArmed = true;
         lastControllerValue = null;
@@ -598,9 +637,9 @@ document.querySelector("#start").addEventListener("click", async () => {
       outerHalo.rotation.x -= 0.015 + energyLevel * 0.08;
       marker.scale.setScalar(1 + energyLevel * 0.24);
       if (renderFrame % 4 === 0) starField.rotation.y += 0.0005;
-      renderer.render(scene, camera);
-      if (!activeController || !activeController.visible) {
+      if (!activeController || (!activeController.visible && !pressedControllers.has(activeController))) {
         smoothedSpeed *= 0.92;
+        renderer.render(scene, camera);
         return;
       }
       if (solaceConfig.paused) {
@@ -666,12 +705,13 @@ document.querySelector("#start").addEventListener("click", async () => {
       } else lastMotionAt = time;
       lastControllerValue = axisValue;
       previousPoseTime = time;
+      renderer.render(scene, camera);
     });
 
     socket.emit("join-quest", document.querySelector("#room").value.trim());
     status.textContent = "Quest conectado. Esperando órdenes de vibración…";
     diagnostics.textContent += "Sesión immersive-vr iniciada.\n";
-    diagnostics.textContent += overlayAvailable ? "Menú disponible dentro de VR.\n" : "Este navegador no ofrece DOM Overlay; los ajustes no aparecerán dentro de VR.\n";
+    diagnostics.textContent += "Menú 3D dentro de VR: botón B/Y para mostrar u ocultar.\n";
     inspectInputs();
     session.addEventListener("end", () => {
       solaceArmed = false;
@@ -698,6 +738,8 @@ document.querySelector("#start").addEventListener("click", async () => {
       remoteMotionActive = false;
       document.body.classList.remove("xr-active");
       document.querySelector("#solace-xr-settings").open = false;
+      xrMenuState.open = false;
+      if (xrMenuMesh) xrMenuMesh.visible = false;
       if (socket.connected) socket.emit("solace-motion", { speed: 0, active: false });
       session = null;
       renderer.setAnimationLoop(null);

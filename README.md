@@ -38,7 +38,7 @@ Los comandos llegan al receptor del Quest, que usa el actuador háptico expuesto
 - Mantener cualquiera de los gatillos activa el control del Solace. La altura de la mano al apretar se calibra como centro; moverla unos 7,5 cm arriba o abajo cubre el rango. Una zona muerta de 2 mm por fotograma filtra vibraciones pequeñas y el movimiento se suaviza para reducir el cansancio.
 - Un segmento iluminado en la guía vertical muestra el recorrido reciente enviado al Solace. Los anillos de los mandos y las estrellas reaccionan suavemente al movimiento y a la vibración.
 - Se pueden ajustar eje (Y, Z o combinado), rango, tope, curva, filtro de temblor y modo Manual/Pulso/Onda/Escalada. El modo asistido funciona mientras se mantiene el gatillo.
-- Si el navegador admite WebXR DOM Overlay, el menú plegado de ajustes aparece dentro de la experiencia. El botón B/Y abre o cierra el menú, el stick navega, y A/X activa o cambia controles; el gatillo queda disponible para el control manual y para recentrar. El botón lateral de agarre pausa o reanuda el Solace.
+- Un menú 3D integrado en la escena aparece con B/Y; el stick navega y ajusta, A/X cambia o activa. El gatillo queda disponible para el control manual y para recentrar. El botón lateral de agarre pausa o reanuda el Solace.
 - Hay un límite opcional de sesión con reducción gradual de velocidad al acercarse al final. Las opciones se guardan localmente en el navegador.
 - El receptor y el panel se conectan a la misma sala Socket.IO.
 
