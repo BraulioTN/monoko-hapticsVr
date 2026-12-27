@@ -6,6 +6,8 @@ let solaceArmed = false;
 let activeController = null;
 const pressedControllers = new Set();
 let lastControllerY = null;
+let controlCenterY = 1.05;
+const controlHalfRange = 0.12;
 let lastMotionAt = 0;
 let previousPoseTime = 0;
 const recentPositions = [];
@@ -136,6 +138,7 @@ function adjustHold(data) {
     state.intensity = Math.max(0, Math.min(1, Number(data.intensity) || 0));
     state.rhythm = Math.max(250, Math.min(1500, Number(data.rhythm) || state.rhythm));
     state.duration = Math.max(50, Math.min(2000, Number(data.duration) || state.duration));
+    state.pattern = data.pattern || state.pattern;
   }
 }
 
@@ -303,6 +306,7 @@ document.querySelector("#start").addEventListener("click", async () => {
       model.addEventListener("selectstart", () => {
         pressedControllers.add(model);
         activeController = model;
+        controlCenterY = model.position.y;
         solaceArmed = true;
         lastControllerY = null;
         previousPoseTime = 0;
@@ -400,9 +404,9 @@ document.querySelector("#start").addEventListener("click", async () => {
       }
       // Three.js actualiza la pose del mando durante el frame de WebXR.
       const y = activeController.position.y;
-      const clampedY = Math.max(0.7, Math.min(1.4, y));
-      markerGroup.position.set(0.25, clampedY, -0.8);
-      const position = Math.round(((clampedY - 0.7) / 0.7) * 100);
+      const clampedY = Math.max(controlCenterY - controlHalfRange, Math.min(controlCenterY + controlHalfRange, y));
+      const position = Math.round(((clampedY - (controlCenterY - controlHalfRange)) / (controlHalfRange * 2)) * 100);
+      markerGroup.position.set(0.25, 0.7 + position * 0.007, -0.8);
       recentPositions.push({ time, position });
       while (recentPositions.length && time - recentPositions[0].time > 1200) recentPositions.shift();
       let minPos = 100;

@@ -6,6 +6,8 @@ const duration = document.querySelector("#duration");
 const hapticPattern = document.querySelector("#haptic-pattern");
 const hapticRhythm = document.querySelector("#haptic-rhythm");
 const locked = { left: false, right: false };
+const axisActive = { left: false, right: false };
+let handsLinked = false;
 document.querySelector("#amount").textContent = intensity.value + "%";
 intensity.addEventListener("input", () => { document.querySelector("#amount").textContent = intensity.value + "%"; });
 socket.on("connect", () => { socket.emit("join", room.value.trim()); status.textContent = "Conectado. Esperando al Quest…"; });
@@ -15,21 +17,25 @@ room.addEventListener("change", () => socket.emit("join", room.value.trim()));
 
 function send(hand, action) {
   if (!socket.connected) { status.textContent = "Sin conexión con el servidor."; return; }
+  const targetHand = handsLinked && hand !== "both" ? "both" : hand;
   socket.emit("haptic", {
-    action, hand,
+    action, hand: targetHand,
     intensity: Number(intensity.value) / 100,
     duration: Number(duration.value),
     pattern: hapticPattern.value,
     rhythm: Number(hapticRhythm.value)
   });
-  status.textContent = action === "stop" ? `Vibración ${hand === "both" ? "detenida" : "detenida: " + hand}.` : `Vibración activa: ${hand}.`;
+  status.textContent = action === "stop" ? `Vibración detenida${targetHand === "both" ? ": ambos mandos" : `: ${targetHand}`}.` : `Vibración activa: ${targetHand}.`;
 }
 function setLock(hand, value) {
-  locked[hand] = value;
-  const button = document.querySelector(`.lock-button[data-hand="${hand}"]`);
-  button.setAttribute("aria-pressed", String(value));
-  button.textContent = value ? "🔒 Fijado: vibrando" : "🔒 Fijar apagado";
-  send(hand, value ? "start" : "stop");
+  const hands = handsLinked ? ["left", "right"] : [hand];
+  for (const side of hands) {
+    locked[side] = value;
+    const button = document.querySelector(`.lock-button[data-hand="${side}"]`);
+    button.setAttribute("aria-pressed", String(value));
+    button.textContent = value ? "Fijado" : "Fijar";
+  }
+  send(handsLinked ? "both" : hand, value ? "start" : "stop");
 }
 document.querySelectorAll(".hold-button").forEach((button) => {
   const hand = button.dataset.hand;
@@ -45,7 +51,35 @@ document.querySelectorAll(".hold-button").forEach((button) => {
   window.addEventListener("blur", end);
 });
 document.querySelectorAll(".lock-button").forEach((button) => button.addEventListener("click", () => setLock(button.dataset.hand, !locked[button.dataset.hand])));
-document.querySelector("#stop-all").addEventListener("click", () => { setLock("left", false); setLock("right", false); send("both", "stop"); });
+document.querySelector("#link-hands").addEventListener("click", (event) => {
+  handsLinked = !handsLinked;
+  event.currentTarget.setAttribute("aria-pressed", String(handsLinked));
+  if (handsLinked) {
+    const bothLocked = locked.left || locked.right;
+    locked.left = locked.right = bothLocked;
+    document.querySelectorAll(".lock-button").forEach((button) => {
+      button.setAttribute("aria-pressed", String(bothLocked));
+      button.textContent = bothLocked ? "Fijado" : "Fijar";
+    });
+    if (bothLocked) send("both", "start");
+  }
+  status.textContent = handsLinked ? "L+R vinculados: el mismo gesto controla ambos." : "Mandos independientes.";
+});
+document.querySelector("#stop-all").addEventListener("click", () => {
+  locked.left = locked.right = false;
+  document.querySelectorAll(".lock-button").forEach((button) => { button.setAttribute("aria-pressed", "false"); button.textContent = "Fijar"; });
+  document.querySelectorAll(".haptic-axis").forEach((pad) => { axisActive[pad.dataset.hand] = false; pad.classList.remove("is-active"); });
+  send("both", "stop");
+});
+document.querySelectorAll(".preset").forEach((button) => button.addEventListener("click", () => {
+  hapticPattern.value = button.dataset.pattern;
+  hapticRhythm.value = button.dataset.rhythm;
+  intensity.value = button.dataset.intensity;
+  document.querySelector("#amount").textContent = `${intensity.value}%`;
+  const activeHands = ["left", "right"].filter((hand) => locked[hand] || axisActive[hand]);
+  for (const hand of activeHands) send(hand, "adjust");
+  status.textContent = `${button.textContent} listo${activeHands.length ? "; patrón actualizado" : ""}.`;
+}));
 
 const lovenseButton = document.querySelector("#lovense-link");
 const lovenseStatus = document.querySelector("#lovense-status");
@@ -147,23 +181,28 @@ document.querySelectorAll(".haptic-axis").forEach((pad) => {
     const rhythm = Math.round(1500 - y * 1250);
     knob.style.left = `${x * 100}%`;
     knob.style.top = `${y * 100}%`;
-    valueLabel.textContent = `Intensidad ${Math.round(axisIntensity * 100)}% · ritmo ${rhythm <= 550 ? "rápido" : rhythm >= 1100 ? "lento" : "medio"}`;
+    valueLabel.textContent = `${Math.round(axisIntensity * 100)}% · ${rhythm <= 550 ? "rápido" : rhythm >= 1100 ? "lento" : "medio"}`;
     const now = performance.now();
     if (action === "adjust" && now - lastAxisSendAt < 120) return;
     if (!socket.connected) { status.textContent = "Sin conexión con el servidor."; return; }
-    socket.emit("haptic", { action, hand, intensity: axisIntensity, duration: 160, pattern: "pulse", rhythm });
+    const targetHand = handsLinked ? "both" : hand;
+    socket.emit("haptic", { action, hand: targetHand, intensity: axisIntensity, duration: Number(duration.value), pattern: hapticPattern.value, rhythm });
     lastAxisSendAt = now;
-    status.textContent = `Axis ${hand}: intensidad ${Math.round(axisIntensity * 100)}%, ritmo ${rhythm} ms.`;
+    status.textContent = `Axis ${targetHand}: intensidad ${Math.round(axisIntensity * 100)}%, ritmo ${rhythm} ms.`;
   };
   pad.addEventListener("pointerdown", (event) => {
     event.preventDefault();
     pointerId = event.pointerId;
+    axisActive[hand] = true;
     pad.setPointerCapture(pointerId);
     pad.classList.add("is-active");
-    locked[hand] = false;
-    const lockButton = document.querySelector(`.lock-button[data-hand="${hand}"]`);
-    lockButton.setAttribute("aria-pressed", "false");
-    lockButton.textContent = "🔒 Fijar apagado";
+    const hands = handsLinked ? ["left", "right"] : [hand];
+    for (const side of hands) {
+      locked[side] = false;
+      const lockButton = document.querySelector(`.lock-button[data-hand="${side}"]`);
+      lockButton.setAttribute("aria-pressed", "false");
+      lockButton.textContent = "Fijar";
+    }
     update(event, "start");
   });
   pad.addEventListener("pointermove", (event) => {
@@ -172,9 +211,11 @@ document.querySelectorAll(".haptic-axis").forEach((pad) => {
   const finish = (event) => {
     if (pointerId === null || (event.pointerId !== undefined && event.pointerId !== pointerId)) return;
     pointerId = null;
+    axisActive[hand] = false;
     pad.classList.remove("is-active");
-    if (socket.connected) socket.emit("haptic", { action: "stop", hand, intensity: 0, duration: 160, pattern: "pulse", rhythm: 600 });
-    status.textContent = `Axis ${hand}: vibración detenida.`;
+    const targetHand = handsLinked ? "both" : hand;
+    if (!locked[hand] && socket.connected) socket.emit("haptic", { action: "stop", hand: targetHand, intensity: 0, duration: 160, pattern: hapticPattern.value, rhythm: Number(hapticRhythm.value) });
+    status.textContent = locked[hand] ? `Axis ${targetHand}: vibración fijada.` : `Axis ${targetHand}: vibración detenida.`;
   };
   pad.addEventListener("pointerup", finish);
   pad.addEventListener("pointercancel", finish);

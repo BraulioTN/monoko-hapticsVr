@@ -6,74 +6,103 @@
   <title>Monoko Haptics</title>
   <link rel="stylesheet" href="style.css">
   <script src="/socket.io/socket.io.js"></script>
-    <script>window.monokoIo = window.io;</script>
-    <script src="https://cdn.jsdelivr.net/npm/socket.io-client@2.4.0/dist/socket.io.js"></script>
+  <script>window.monokoIo = window.io;</script>
+  <script src="https://cdn.jsdelivr.net/npm/socket.io-client@2.4.0/dist/socket.io.js"></script>
 </head>
 <body>
   <main class="card">
-    <h1>Monoko Haptics</h1>
-    <p>Control remoto de vibración para Meta Quest 2</p>
-    <a class="secondary-button" href="/quest.html">Abrir receptor en Quest</a>
-    <section class="lovense-card">
-      <h2>Lovense · Solace Pro</h2>
-      <label>ID de conexión
-        <input id="lovense-uid" value="monoko_user" maxlength="40" autocomplete="off">
+    <header class="topbar">
+      <div class="brand-block">
+        <h1>Monoko Haptics</h1>
+        <p id="status" class="connection-status">Conectando…</p>
+      </div>
+      <div class="topbar-actions">
+        <button id="link-hands" type="button" class="chip-button" aria-pressed="false">L+R juntos</button>
+        <button id="stop-all" type="button" class="stop-button compact">Parar todo</button>
+      </div>
+    </header>
+
+    <p class="intro">Controla los mandos del Quest con un gesto. Mantén y arrastra el pad para vibrar.</p>
+    <a class="secondary-button quest-link" href="/quest.html">Abrir receptor en Quest</a>
+
+    <section class="quick-bar" aria-label="Controles rápidos">
+      <label class="room-control">Sala
+        <input id="room" value="monoko-room" maxlength="32">
       </label>
-      <button id="lovense-link">Mostrar QR para vincular Lovense Remote</button>
-      <img id="lovense-qr" alt="QR de vinculación Lovense" hidden>
-      <p id="lovense-status">Sin vincular</p>
-      <label>Empuje Solace Pro: <b id="lovense-position-value">50%</b>
-        <input id="lovense-position" type="range" min="0" max="100" value="50">
-      </label>
-      <label>Suavizado del movimiento
-        <select id="lovense-delay">
-          <option value="600">Corto · más reactivo</option>
-          <option value="1100" selected>Normal · equilibrado</option>
-          <option value="1700">Largo · más fluido</option>
-        </select>
-      </label>
-      <button id="lovense-send-position">Probar empuje</button>
-      <button id="lovense-stop" class="stop-button">Detener Solace Pro</button>
-      <small>La persona debe escanear el QR en Lovense Remote. No compartas el QR con terceros.</small>
+      <div class="preset-row" role="group" aria-label="Patrones rápidos">
+        <button type="button" class="preset" data-pattern="constant" data-rhythm="600" data-intensity="65">Suave</button>
+        <button type="button" class="preset" data-pattern="alternate" data-rhythm="500" data-intensity="75">Alternado</button>
+        <button type="button" class="preset" data-pattern="wave" data-rhythm="750" data-intensity="80">Onda</button>
+        <button type="button" class="preset" data-pattern="pulse" data-rhythm="350" data-intensity="90">Ráfaga</button>
+      </div>
     </section>
-    <label>Sala compartida
-      <input id="room" value="monoko-room" maxlength="32">
-    </label>
-    <label>Intensidad: <b id="amount">80%</b>
-      <input id="intensity" type="range" min="1" max="100" value="80">
-    </label>
-    <label>Duración
-      <select id="duration">
-        <option value="150">150 ms</option>
-        <option value="300" selected>300 ms</option>
-        <option value="600">600 ms</option>
-        <option value="1000">1 segundo</option>
-      </select>
-    </label>
-    <label>Patrón de vibración
-      <select id="haptic-pattern">
-        <option value="constant">Constante</option>
-        <option value="pulse">Pulsos</option>
-        <option value="wave">Onda suave</option>
-        <option value="accelerate">Aceleración</option>
-        <option value="alternate">Alternado entre manos</option>
-        <option value="movement">Reacciona al movimiento</option>
-      </select>
-    </label>
-    <label>Ritmo
-      <select id="haptic-rhythm">
-        <option value="900">Lento</option>
-        <option value="600" selected>Normal</option>
-        <option value="350">Rápido</option>
-      </select>
-    </label>
+
     <div class="hand-controls">
-      <section><h2>Control izquierdo</h2><button class="hold-button" data-hand="left">Mantén para vibrar</button><button class="lock-button" data-hand="left" aria-pressed="false">🔒 Fijar apagado</button><label>Axis · intensidad / ritmo</label><div class="haptic-axis" data-hand="left" role="application" aria-label="Axis de vibración para el control izquierdo"><span class="axis-horizontal"></span><span class="axis-vertical"></span><span class="haptic-axis-knob"></span></div><small class="haptic-axis-value" data-hand="left">Intensidad 50% · ritmo normal</small></section>
-      <section><h2>Control derecho</h2><button class="hold-button" data-hand="right">Mantén para vibrar</button><button class="lock-button" data-hand="right" aria-pressed="false">🔒 Fijar apagado</button><label>Axis · intensidad / ritmo</label><div class="haptic-axis" data-hand="right" role="application" aria-label="Axis de vibración para el control derecho"><span class="axis-horizontal"></span><span class="axis-vertical"></span><span class="haptic-axis-knob"></span></div><small class="haptic-axis-value" data-hand="right">Intensidad 50% · ritmo normal</small></section>
+      <section class="hand-card">
+        <div class="hand-header">
+          <h2>Izquierdo</h2>
+          <button class="lock-button" data-hand="left" aria-pressed="false">Fijar</button>
+        </div>
+        <div class="haptic-axis" data-hand="left" role="application" aria-label="Control de vibración del mando izquierdo">
+          <span class="axis-horizontal"></span><span class="axis-vertical"></span><span class="haptic-axis-knob"></span>
+          <span class="axis-hint axis-hint-top">Ritmo rápido</span><span class="axis-hint axis-hint-bottom">Ritmo lento</span>
+        </div>
+        <div class="axis-readout"><span>Intensidad</span><b class="haptic-axis-value" data-hand="left">50%</b></div>
+      </section>
+      <section class="hand-card">
+        <div class="hand-header">
+          <h2>Derecho</h2>
+          <button class="lock-button" data-hand="right" aria-pressed="false">Fijar</button>
+        </div>
+        <div class="haptic-axis" data-hand="right" role="application" aria-label="Control de vibración del mando derecho">
+          <span class="axis-horizontal"></span><span class="axis-vertical"></span><span class="haptic-axis-knob"></span>
+          <span class="axis-hint axis-hint-top">Ritmo rápido</span><span class="axis-hint axis-hint-bottom">Ritmo lento</span>
+        </div>
+        <div class="axis-readout"><span>Intensidad</span><b class="haptic-axis-value" data-hand="right">50%</b></div>
+      </section>
     </div>
-    <button id="stop-all" class="stop-button">Detener ambos</button>
-    <p id="status">Conectando…</p>
-    <small>Mantén un botón para vibrar. Usa Fijar para dejar ese control vibrando mientras manejas el otro. Pulsa Detener ambos para parar todo.</small>
+    <p class="gesture-hint">Izquierda/derecha cambia intensidad · arriba/abajo cambia ritmo. Suelta para parar; pulsa Fijar para mantener.</p>
+
+    <details class="settings-panel">
+      <summary>Ajustes de vibración</summary>
+      <div class="settings-grid">
+        <label>Intensidad inicial <b id="amount">80%</b>
+          <input id="intensity" type="range" min="1" max="100" value="80">
+        </label>
+        <label>Duración de pulso
+          <select id="duration"><option value="150">150 ms</option><option value="300" selected>300 ms</option><option value="600">600 ms</option><option value="1000">1 s</option></select>
+        </label>
+        <label>Patrón
+          <select id="haptic-pattern"><option value="constant">Constante</option><option value="pulse">Pulsos</option><option value="wave">Onda suave</option><option value="accelerate">Aceleración</option><option value="alternate">Alternado</option><option value="movement">Reacciona al movimiento</option></select>
+        </label>
+        <label>Ritmo
+          <select id="haptic-rhythm"><option value="900">Lento</option><option value="600" selected>Normal</option><option value="350">Rápido</option></select>
+        </label>
+      </div>
+    </details>
+
+    <section class="lovense-card">
+      <div class="lovense-summary">
+        <h2>Solace Pro</h2>
+        <p id="lovense-status">Sin vincular</p>
+      </div>
+      <details>
+        <summary>Vincular o configurar Solace Pro</summary>
+        <label>ID de conexión
+          <input id="lovense-uid" value="monoko_user" maxlength="40" autocomplete="off">
+        </label>
+        <button id="lovense-link">Mostrar QR para vincular Lovense Remote</button>
+        <img id="lovense-qr" alt="QR de vinculación Lovense" hidden>
+        <label>Empuje de prueba: <b id="lovense-position-value">50%</b>
+          <input id="lovense-position" type="range" min="0" max="100" value="50">
+        </label>
+        <label>Suavizado del movimiento
+          <select id="lovense-delay"><option value="600">Corto · reactivo</option><option value="1100" selected>Normal · equilibrado</option><option value="1700">Largo · fluido</option></select>
+        </label>
+        <div class="lovense-actions"><button id="lovense-send-position">Probar empuje</button><button id="lovense-stop" class="stop-button">Detener Solace</button></div>
+        <small>La persona debe escanear el QR en Lovense Remote. No compartas el QR con terceros.</small>
+      </details>
+    </section>
   </main>
   <script src="controller.js"></script>
 </body>
