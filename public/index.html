@@ -25,6 +25,13 @@
       <label>Empuje Solace Pro: <b id="lovense-position-value">50%</b>
         <input id="lovense-position" type="range" min="0" max="100" value="50">
       </label>
+      <label>Axis manual · arriba/abajo = recorrido, izquierda/derecha = velocidad</label>
+      <div id="lovense-axis" class="lovense-axis" role="application" aria-label="Pad manual para recorrido y velocidad del Solace Pro">
+        <span class="axis-horizontal"></span><span class="axis-vertical"></span>
+        <span id="lovense-axis-knob" class="lovense-axis-knob"></span>
+      </div>
+      <div class="axis-legend"><span>Suave</span><span id="lovense-axis-value">Recorrido 50% · velocidad 10/20</span><span>Rápido</span></div>
+      <small>Mantén pulsado el pad y arrastra. Al soltar, se detiene el movimiento manual.</small>
       <label>Suavizado del movimiento
         <select id="lovense-delay">
           <option value="600">Corto · más reactivo</option>
