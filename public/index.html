@@ -37,10 +37,25 @@
       </div>
     </section>
 
+    <section class="session-bar" aria-label="Estado y acciones rápidas">
+      <div class="live-readout" aria-live="polite">
+        <span id="live-left">Izquierdo: inactivo</span>
+        <span id="live-right">Derecho: inactivo</span>
+      </div>
+      <div class="session-actions">
+        <button id="escalate-btn" type="button" class="chip-button" aria-pressed="false">Escalada suave</button>
+        <button id="soft-stop" type="button" class="chip-button">Fade-out</button>
+      </div>
+    </section>
+
     <div class="hand-controls">
       <section class="hand-card">
         <div class="hand-header">
-          <h2>Izquierdo</h2>
+          <label class="role-label">Canal izquierdo
+            <select class="role-select" data-hand="left" aria-label="Etiqueta del mando izquierdo">
+              <option value="Izquierdo">Izquierdo</option><option value="Base">Base</option><option value="Interno">Interno</option><option value="Pulso">Pulso</option><option value="Libre">Libre</option>
+            </select>
+          </label>
           <button class="lock-button" data-hand="left" aria-pressed="false">Fijar</button>
         </div>
         <div class="haptic-axis" data-hand="left" role="application" aria-label="Control de vibración del mando izquierdo">
@@ -51,7 +66,11 @@
       </section>
       <section class="hand-card">
         <div class="hand-header">
-          <h2>Derecho</h2>
+          <label class="role-label">Canal derecho
+            <select class="role-select" data-hand="right" aria-label="Etiqueta del mando derecho">
+              <option value="Derecho">Derecho</option><option value="Externo">Externo</option><option value="Pulso">Pulso</option><option value="Base">Base</option><option value="Libre">Libre</option>
+            </select>
+          </label>
           <button class="lock-button" data-hand="right" aria-pressed="false">Fijar</button>
         </div>
         <div class="haptic-axis" data-hand="right" role="application" aria-label="Control de vibración del mando derecho">
@@ -61,13 +80,22 @@
         <div class="axis-readout"><span>Intensidad</span><b class="haptic-axis-value" data-hand="right">50%</b></div>
       </section>
     </div>
-    <p class="gesture-hint">Izquierda/derecha cambia intensidad · arriba/abajo cambia ritmo. Suelta para parar; pulsa Fijar para mantener.</p>
+    <p class="gesture-hint">Izquierda/derecha cambia intensidad · arriba/abajo cambia ritmo. Suelta para parar; pulsa Fijar para mantener. <b>Esc</b> detiene todo.</p>
 
     <details class="settings-panel">
       <summary>Ajustes de vibración</summary>
       <div class="settings-grid">
         <label>Intensidad inicial <b id="amount">80%</b>
           <input id="intensity" type="range" min="1" max="100" value="80">
+        </label>
+        <label>Tope máximo <b id="max-cap-value">85%</b>
+          <input id="max-cap" type="range" min="20" max="100" value="85">
+        </label>
+        <label>Modo de los dos mandos
+          <select id="dual-mode"><option value="independent" selected>Independiente</option><option value="clone">Clon L+R</option><option value="offset">Desfase alternado</option></select>
+        </label>
+        <label>Apagado suave
+          <select id="fade-duration"><option value="0">Instantáneo</option><option value="1200" selected>1,2 segundos</option><option value="2500">2,5 segundos</option></select>
         </label>
         <label>Duración de pulso
           <select id="duration"><option value="150">150 ms</option><option value="300" selected>300 ms</option><option value="600">600 ms</option><option value="1000">1 s</option></select>
