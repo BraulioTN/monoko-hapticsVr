@@ -7,7 +7,7 @@ let activeController = null;
 const pressedControllers = new Set();
 let lastControllerValue = null;
 let controlCenterValue = 1.05;
-const controlHalfRange = 0.075;
+const controlHalfRange = 0.06;
 const SOLACE_STORAGE_KEY = "monoko-solace-xr-config-v1";
 const solaceConfig = { axis: "y", mode: "manual", rangeMin: 10, rangeMax: 90, speedCap: 0.8, curve: "linear", deadzone: 0.002, sessionLimit: 0, paused: false };
 let solaceModeStartedAt = 0;
@@ -493,10 +493,10 @@ document.querySelector("#start").addEventListener("click", async () => {
     const guide = new THREE.Group();
     guide.position.set(0.25, 0, -0.8);
     const railMaterial = new THREE.MeshBasicMaterial({ color: palette.railIdle, transparent: true, opacity: 0.2 });
-    const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.7, 24), railMaterial);
+    const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.45, 24), railMaterial);
     rail.position.y = 1.05;
     guide.add(rail);
-    const coreRail = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.7, 16), new THREE.MeshBasicMaterial({ color: palette.coreIdle }));
+    const coreRail = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.45, 16), new THREE.MeshBasicMaterial({ color: palette.coreIdle }));
     coreRail.position.y = 1.05; guide.add(coreRail);
     const strokeRangeMat = new THREE.MeshBasicMaterial({ color: 0xff5cb8, transparent: true, opacity: 0.72, depthWrite: false, blending: THREE.AdditiveBlending });
     const strokeRangeBar = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 1, 12), strokeRangeMat);
@@ -505,8 +505,8 @@ document.querySelector("#start").addEventListener("click", async () => {
     guide.add(strokeRangeBar);
     const capGeo = new THREE.SphereGeometry(0.045, 18, 18);
     const capMat = new THREE.MeshBasicMaterial({ color: palette.ringOuter });
-    const lowCap = new THREE.Mesh(capGeo, capMat); lowCap.position.y = 0.7; guide.add(lowCap);
-    const highCap = new THREE.Mesh(capGeo, capMat); highCap.position.y = 1.4; guide.add(highCap);
+    const lowCap = new THREE.Mesh(capGeo, capMat); lowCap.position.y = 0.825; guide.add(lowCap);
+    const highCap = new THREE.Mesh(capGeo, capMat); highCap.position.y = 1.275; guide.add(highCap);
     const markerGroup = new THREE.Group(); markerGroup.position.set(0.25, 1.05, -0.8); scene.add(markerGroup);
     const markerMat = new THREE.MeshStandardMaterial({ color: palette.markerIdle, emissive: palette.markerEmissive, emissiveIntensity: 0.8 });
     const marker = new THREE.Mesh(new THREE.SphereGeometry(0.055, 24, 24), markerMat); markerGroup.add(marker);
@@ -526,7 +526,7 @@ document.querySelector("#start").addEventListener("click", async () => {
       strokeRangeBar.visible = armed;
     }
     const tickGeo = new THREE.TorusGeometry(0.032, 0.003, 8, 20);
-    for (const y of [0.875, 1.05, 1.225]) { const tick = new THREE.Mesh(tickGeo, new THREE.MeshBasicMaterial({ color: palette.ringInner })); tick.rotation.x = Math.PI / 2; tick.position.y = y; guide.add(tick); }
+    for (const y of [0.9375, 1.05, 1.1625]) { const tick = new THREE.Mesh(tickGeo, new THREE.MeshBasicMaterial({ color: palette.ringInner })); tick.rotation.x = Math.PI / 2; tick.position.y = y; guide.add(tick); }
     scene.add(guide);
     const controllerModels = [renderer.xr.getController(0), renderer.xr.getController(1)];
     const controllerRings = [];
@@ -691,7 +691,7 @@ document.querySelector("#start").addEventListener("click", async () => {
       const rawPosition = 100 - Math.round(((clampedAxis - (controlCenterValue - controlHalfRange)) / (controlHalfRange * 2)) * 100);
       const position = Math.round(solaceConfig.rangeMin + (rawPosition / 100) * (solaceConfig.rangeMax - solaceConfig.rangeMin));
       const visualPosition = (position - solaceConfig.rangeMin) / Math.max(1, solaceConfig.rangeMax - solaceConfig.rangeMin) * 100;
-      markerGroup.position.set(0.25, 0.7 + visualPosition * 0.007, -0.8);
+      markerGroup.position.set(0.25, 0.825 + visualPosition * 0.0045, -0.8);
       recentPositions.push({ time, position });
       while (recentPositions.length && time - recentPositions[0].time > 1200) recentPositions.shift();
       let minPos = 100;
@@ -704,8 +704,8 @@ document.querySelector("#start").addEventListener("click", async () => {
       const configuredSpan = Math.max(1, solaceConfig.rangeMax - solaceConfig.rangeMin);
       const visualMinPos = ((minPos - solaceConfig.rangeMin) / configuredSpan) * 100;
       const visualMaxPos = ((maxPos - solaceConfig.rangeMin) / configuredSpan) * 100;
-      strokeRangeBar.scale.y = Math.max(0.05, ((visualMaxPos - visualMinPos) / 100) * 0.7);
-      strokeRangeBar.position.y = 0.7 + ((visualMinPos + visualMaxPos) / 200) * 0.7;
+      strokeRangeBar.scale.y = Math.max(0.04, ((visualMaxPos - visualMinPos) / 100) * 0.45);
+      strokeRangeBar.position.y = 0.825 + ((visualMinPos + visualMaxPos) / 200) * 0.45;
       strokeRangeMat.color.copy(idlePinkColor).lerp(activePinkColor, Math.max(activePink, 0.45));
       strokeRangeMat.opacity = 0.35 + Math.min(0.55, smoothedSpeed * 0.55 + activePink * 0.25);
       if (lastControllerValue !== null) {
