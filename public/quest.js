@@ -19,6 +19,11 @@ let xrMenuContext = null;
 let xrMenuTexture = null;
 let xrMenuMesh = null;
 const xrMenuState = { open: false, selected: 0 };
+const palette = {
+  bg: 0x160a14, fog: 0x1d0c19, gridIdle: 0x3b182c, gridActive: 0x8f2456,
+  ringOuter: 0xd96b8d, ringInner: 0xf3a683, railIdle: 0xb56588, railActive: 0xff5ca8,
+  markerIdle: 0xe8a0b5, markerEmissive: 0x7a2548, coreIdle: 0xffb3c6, outerIdle: 0xf48fb1
+};
 let lastMotionAt = 0;
 let previousPoseTime = 0;
 const recentPositions = [];
@@ -100,22 +105,38 @@ const xrMenuRows = ["Modo", "Eje", "Recorrido", "Tope velocidad", "Curva", "Filt
 function xrMenuValue(index) {
   return [solaceConfig.mode, solaceConfig.axis.toUpperCase(), `${solaceConfig.rangeMin}–${solaceConfig.rangeMax}%`, `${Math.round(solaceConfig.speedCap * 100)}%`, solaceConfig.curve, `${Math.round(solaceConfig.deadzone * 1000)} mm`, solaceConfig.sessionLimit ? `${solaceConfig.sessionLimit} min` : "Off", solaceConfig.paused ? "Pausado" : "Activo", "A/X"] [index];
 }
+function roundedRectPath(ctx, x, y, width, height, radius) {
+  const r = Math.min(radius, width / 2, height / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + width, y, x + width, y + height, r);
+  ctx.arcTo(x + width, y + height, x, y + height, r);
+  ctx.arcTo(x, y + height, x, y, r);
+  ctx.arcTo(x, y, x + width, y, r);
+  ctx.closePath();
+}
 function drawSolaceXrMenu() {
   if (!xrMenuContext || !xrMenuTexture) return;
   const ctx = xrMenuContext;
   ctx.clearRect(0, 0, 768, 900);
-  ctx.fillStyle = "rgba(18,20,38,0.96)"; ctx.fillRect(0, 0, 768, 900);
-  ctx.strokeStyle = "#a78bfa"; ctx.lineWidth = 8; ctx.strokeRect(8, 8, 752, 884);
-  ctx.fillStyle = "#f4eaff"; ctx.font = "bold 46px sans-serif"; ctx.fillText("AJUSTES SOLACE", 42, 68);
-  ctx.fillStyle = "#cbd5e1"; ctx.font = "26px sans-serif"; ctx.fillText("Stick: navegar / ajustar   A/X: activar   B/Y: cerrar", 42, 110);
+  const glass = ctx.createLinearGradient(0, 0, 768, 900);
+  glass.addColorStop(0, "rgba(38,17,34,0.88)");
+  glass.addColorStop(1, "rgba(20,11,24,0.94)");
+  ctx.fillStyle = glass;
+  roundedRectPath(ctx, 12, 12, 744, 876, 28); ctx.fill();
+  ctx.strokeStyle = "rgba(255,138,190,0.72)"; ctx.lineWidth = 4; ctx.stroke();
+  ctx.fillStyle = "#ffe6f0"; ctx.font = "600 42px sans-serif"; ctx.fillText("AJUSTES SOLACE", 44, 72);
+  ctx.fillStyle = "rgba(255,214,232,0.82)"; ctx.font = "24px sans-serif"; ctx.fillText("Stick: navegar / ajustar · A/X: activar · B/Y: cerrar", 44, 112);
   xrMenuRows.forEach((label, index) => {
-    const y = 145 + index * 78;
-    ctx.fillStyle = index === xrMenuState.selected ? "#55418c" : "#242944";
-    ctx.fillRect(28, y, 712, 66);
-    ctx.fillStyle = index === xrMenuState.selected ? "#ffffff" : "#d7daf0";
-    ctx.font = index === xrMenuState.selected ? "bold 29px sans-serif" : "27px sans-serif";
+    const y = 148 + index * 77;
+    const selected = index === xrMenuState.selected;
+    ctx.fillStyle = selected ? "rgba(236,72,153,0.34)" : "rgba(255,255,255,0.05)";
+    roundedRectPath(ctx, 32, y, 704, 64, 14); ctx.fill();
+    if (selected) { ctx.strokeStyle = "rgba(255,179,217,0.9)"; ctx.lineWidth = 2; ctx.stroke(); }
+    ctx.fillStyle = selected ? "#ffffff" : "#f3d5e3";
+    ctx.font = selected ? "600 28px sans-serif" : "26px sans-serif";
     ctx.fillText(`${index === xrMenuState.selected ? "› " : "  "}${label}`, 48, y + 42);
-    ctx.textAlign = "right"; ctx.fillStyle = "#f9a8d4"; ctx.fillText(xrMenuValue(index), 710, y + 42); ctx.textAlign = "left";
+    ctx.textAlign = "right"; ctx.fillStyle = selected ? "#ffd166" : "#ff9ec7"; ctx.fillText(xrMenuValue(index), 712, y + 42); ctx.textAlign = "left";
   });
   xrMenuTexture.needsUpdate = true;
 }
@@ -383,8 +404,8 @@ document.querySelector("#start").addEventListener("click", async () => {
     renderer.xr.enabled = true;
     document.body.appendChild(renderer.domElement);
     scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x090b16);
-    scene.fog = new THREE.FogExp2(0x090b16, 0.11);
+    scene.background = new THREE.Color(palette.bg);
+    scene.fog = new THREE.FogExp2(palette.fog, 0.11);
     renderer.setPixelRatio(1);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.15;
@@ -399,11 +420,11 @@ document.querySelector("#start").addEventListener("click", async () => {
       new THREE.PlaneGeometry(0.76, 0.9),
       new THREE.MeshBasicMaterial({ map: xrMenuTexture, transparent: true, side: THREE.DoubleSide, depthTest: false })
     );
-    xrMenuMesh.position.set(0.53, 0.02, -1.15);
+    xrMenuMesh.position.set(-0.5, 0.02, -1.1);
     xrMenuMesh.renderOrder = 1000;
     xrMenuMesh.visible = false;
     camera.add(xrMenuMesh);
-    scene.add(new THREE.HemisphereLight(0xdbeafe, 0x1e1b4b, 1.5));
+    scene.add(new THREE.HemisphereLight(0xffd6df, 0x351020, 1.5));
     const particleCanvas = document.createElement("canvas");
     particleCanvas.width = 64;
     particleCanvas.height = 64;
@@ -424,11 +445,13 @@ document.querySelector("#start").addEventListener("click", async () => {
     particleGeometry.setAttribute("position", new THREE.BufferAttribute(particlePositions, 3));
     const particleMaterial = new THREE.PointsMaterial({ color: 0xff7ac6, map: softParticleTexture, size: 0.045, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
     scene.add(new THREE.Points(particleGeometry, particleMaterial));
-    const grid = new THREE.GridHelper(8, 24, 0x5149a5, 0x252344);
+    const grid = new THREE.GridHelper(8, 24, palette.gridActive, palette.gridIdle);
     grid.material.transparent = true; grid.material.opacity = 0.28; scene.add(grid);
-    const platform = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.46, 48), new THREE.MeshBasicMaterial({ color: 0x818cf8, side: THREE.DoubleSide, transparent: true, opacity: 0.55 }));
+    const platform = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.46, 48), new THREE.MeshBasicMaterial({ color: palette.ringOuter, side: THREE.DoubleSide, transparent: true, opacity: 0.55 }));
     platform.rotation.x = -Math.PI / 2; platform.position.y = 0.01; scene.add(platform);
-    const innerPlatform = new THREE.Mesh(new THREE.RingGeometry(0.34, 0.355, 48), new THREE.MeshBasicMaterial({ color: 0xf472b6, side: THREE.DoubleSide, transparent: true, opacity: 0.3 }));
+    const midPlatform = new THREE.Mesh(new THREE.RingGeometry(0.54, 0.565, 48), new THREE.MeshBasicMaterial({ color: palette.ringInner, side: THREE.DoubleSide, transparent: true, opacity: 0.28 }));
+    midPlatform.rotation.x = -Math.PI / 2; midPlatform.position.y = 0.015; scene.add(midPlatform);
+    const innerPlatform = new THREE.Mesh(new THREE.RingGeometry(0.34, 0.355, 48), new THREE.MeshBasicMaterial({ color: palette.ringInner, side: THREE.DoubleSide, transparent: true, opacity: 0.3 }));
     innerPlatform.rotation.x = -Math.PI / 2; innerPlatform.position.y = 0.012; scene.add(innerPlatform);
     pulseWaveMaterial = new THREE.MeshBasicMaterial({ color: 0xff5cb8, side: THREE.DoubleSide, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
     pulseWaveRing = new THREE.Mesh(new THREE.RingGeometry(0.36, 0.41, 48), pulseWaveMaterial);
@@ -448,26 +471,26 @@ document.querySelector("#start").addEventListener("click", async () => {
     }
     const starGeometry = new THREE.BufferGeometry();
     starGeometry.setAttribute("position", new THREE.BufferAttribute(starPositions, 3));
-    const starField = new THREE.Points(starGeometry, new THREE.PointsMaterial({ color: 0xc7d2fe, size: 0.025, transparent: true, opacity: 0.55, depthWrite: false }));
+    const starField = new THREE.Points(starGeometry, new THREE.PointsMaterial({ color: palette.outerIdle, size: 0.025, transparent: true, opacity: 0.55, depthWrite: false }));
     scene.add(starField);
-    const idlePinkColor = new THREE.Color(0x818cf8);
-    const activePinkColor = new THREE.Color(0xff5cb8);
-    const softPinkColor = new THREE.Color(0xffb3de);
-    const idleGridColor = new THREE.Color(0x252344);
-    const activeGridColor = new THREE.Color(0x5a183b);
-    const idleSceneColor = new THREE.Color(0x090b16);
-    const pinkSceneColor = new THREE.Color(0x220b1b);
-    const markerIdleColor = new THREE.Color(0x94a3b8);
-    const markerIdleEmissive = new THREE.Color(0x334155);
-    const coreIdleColor = new THREE.Color(0xa5b4fc);
-    const outerIdleColor = new THREE.Color(0xc084fc);
+    const idlePinkColor = new THREE.Color(palette.railIdle);
+    const activePinkColor = new THREE.Color(palette.railActive);
+    const softPinkColor = new THREE.Color(palette.ringInner);
+    const idleGridColor = new THREE.Color(palette.gridIdle);
+    const activeGridColor = new THREE.Color(palette.gridActive);
+    const idleSceneColor = new THREE.Color(palette.bg);
+    const pinkSceneColor = new THREE.Color(0x351020);
+    const markerIdleColor = new THREE.Color(palette.markerIdle);
+    const markerIdleEmissive = new THREE.Color(palette.markerEmissive);
+    const coreIdleColor = new THREE.Color(palette.coreIdle);
+    const outerIdleColor = new THREE.Color(palette.outerIdle);
     const guide = new THREE.Group();
     guide.position.set(0.25, 0, -0.8);
-    const railMaterial = new THREE.MeshBasicMaterial({ color: 0x818cf8, transparent: true, opacity: 0.2 });
+    const railMaterial = new THREE.MeshBasicMaterial({ color: palette.railIdle, transparent: true, opacity: 0.2 });
     const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.7, 24), railMaterial);
     rail.position.y = 1.05;
     guide.add(rail);
-    const coreRail = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.7, 16), new THREE.MeshBasicMaterial({ color: 0xa5b4fc }));
+    const coreRail = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.7, 16), new THREE.MeshBasicMaterial({ color: palette.coreIdle }));
     coreRail.position.y = 1.05; guide.add(coreRail);
     const strokeRangeMat = new THREE.MeshBasicMaterial({ color: 0xff5cb8, transparent: true, opacity: 0.72, depthWrite: false, blending: THREE.AdditiveBlending });
     const strokeRangeBar = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 1, 12), strokeRangeMat);
@@ -475,29 +498,29 @@ document.querySelector("#start").addEventListener("click", async () => {
     strokeRangeBar.visible = false;
     guide.add(strokeRangeBar);
     const capGeo = new THREE.SphereGeometry(0.045, 18, 18);
-    const capMat = new THREE.MeshBasicMaterial({ color: 0x8c7bff });
+    const capMat = new THREE.MeshBasicMaterial({ color: palette.ringOuter });
     const lowCap = new THREE.Mesh(capGeo, capMat); lowCap.position.y = 0.7; guide.add(lowCap);
     const highCap = new THREE.Mesh(capGeo, capMat); highCap.position.y = 1.4; guide.add(highCap);
     const markerGroup = new THREE.Group(); markerGroup.position.set(0.25, 1.05, -0.8); scene.add(markerGroup);
-    const markerMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, emissive: 0x334155, emissiveIntensity: 0.8 });
+    const markerMat = new THREE.MeshStandardMaterial({ color: palette.markerIdle, emissive: palette.markerEmissive, emissiveIntensity: 0.8 });
     const marker = new THREE.Mesh(new THREE.SphereGeometry(0.055, 24, 24), markerMat); markerGroup.add(marker);
     markerMat.roughness = 0.2;
     markerMat.metalness = 0.25;
-    const halo = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.006, 12, 28), new THREE.MeshBasicMaterial({ color: 0x8c7bff }));
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.006, 12, 28), new THREE.MeshBasicMaterial({ color: palette.ringOuter }));
     halo.rotation.x = Math.PI / 2; markerGroup.add(halo);
-    const outerHalo = new THREE.Mesh(new THREE.TorusGeometry(0.095, 0.003, 10, 32), new THREE.MeshBasicMaterial({ color: 0xc084fc, transparent: true, opacity: 0.6 }));
+    const outerHalo = new THREE.Mesh(new THREE.TorusGeometry(0.095, 0.003, 10, 32), new THREE.MeshBasicMaterial({ color: palette.outerIdle, transparent: true, opacity: 0.6 }));
     outerHalo.rotation.y = Math.PI / 3; markerGroup.add(outerHalo);
     function setVisualArmedState(armed) {
-      markerMat.color.setHex(armed ? 0xff4f9a : 0x94a3b8);
-      markerMat.emissive.setHex(armed ? 0xdb2777 : 0x334155);
+      markerMat.color.setHex(armed ? palette.railActive : palette.markerIdle);
+      markerMat.emissive.setHex(armed ? 0xb83262 : palette.markerEmissive);
       markerMat.emissiveIntensity = armed ? 1.1 : 0.8;
-      halo.material.color.setHex(armed ? 0xf472b6 : 0x8c7bff);
-      outerHalo.material.color.setHex(armed ? 0x38bdf8 : 0xc084fc);
-      coreRail.material.color.setHex(armed ? 0xf472b6 : 0xa5b4fc);
+      halo.material.color.setHex(armed ? palette.railActive : palette.ringOuter);
+      outerHalo.material.color.setHex(armed ? palette.ringInner : palette.outerIdle);
+      coreRail.material.color.setHex(armed ? palette.railActive : palette.coreIdle);
       strokeRangeBar.visible = armed;
     }
     const tickGeo = new THREE.TorusGeometry(0.032, 0.003, 8, 20);
-    for (const y of [0.875, 1.05, 1.225]) { const tick = new THREE.Mesh(tickGeo, new THREE.MeshBasicMaterial({ color: 0xb4b8ff })); tick.rotation.x = Math.PI / 2; tick.position.y = y; guide.add(tick); }
+    for (const y of [0.875, 1.05, 1.225]) { const tick = new THREE.Mesh(tickGeo, new THREE.MeshBasicMaterial({ color: palette.ringInner })); tick.rotation.x = Math.PI / 2; tick.position.y = y; guide.add(tick); }
     scene.add(guide);
     const controllerModels = [renderer.xr.getController(0), renderer.xr.getController(1)];
     const controllerRings = [];
@@ -512,47 +535,18 @@ document.querySelector("#start").addEventListener("click", async () => {
           movementSpeedByHand[hand] = 0;
         }
       });
-      const grip = new THREE.Mesh(new THREE.CapsuleGeometry(0.025, 0.11, 6, 12), new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.45, roughness: 0.3 }));
+      const grip = new THREE.Mesh(new THREE.CapsuleGeometry(0.025, 0.11, 6, 12), new THREE.MeshStandardMaterial({ color: 0x321624, metalness: 0.45, roughness: 0.3 }));
       grip.rotation.x = Math.PI / 2;
       model.add(grip);
-      const controllerRing = new THREE.Mesh(new THREE.TorusGeometry(0.042, 0.004, 10, 24), new THREE.MeshStandardMaterial({ color: 0xa5b4fc, emissive: 0x6366f1, emissiveIntensity: 0.75 }));
+      const controllerRing = new THREE.Mesh(new THREE.TorusGeometry(0.042, 0.004, 10, 24), new THREE.MeshStandardMaterial({ color: palette.coreIdle, emissive: palette.ringOuter, emissiveIntensity: 0.75 }));
       controllerRing.position.set(0, 0.015, -0.055);
       controllerRing.rotation.x = Math.PI / 3;
       model.add(controllerRing);
       controllerRings.push({ model, ring: controllerRing });
-      model.addEventListener("selectstart", () => {
-        pressedControllers.add(model);
-        activeController = model;
-        lastUsedController = model;
-        controlCenterValue = readControllerAxis(model);
-        solaceArmed = true;
-        lastControllerValue = null;
-        previousPoseTime = 0;
-        recentPositions.length = 0;
-        solaceModeStartedAt = performance.now();
-        setVisualArmedState(true);
-        const source = session && session.inputSources.find((item) => item.handedness === model.userData.handedness);
-        if (source) pulseSource(source, 0.28, 55);
-      });
       model.addEventListener("squeezestart", () => {
         updateSolacePause(!solaceConfig.paused);
         const source = session && session.inputSources.find((item) => item.handedness === model.userData.handedness);
         if (source) pulseSource(source, 0.35, 65);
-      });
-      model.addEventListener("selectend", () => {
-        pressedControllers.delete(model);
-        activeController = Array.from(pressedControllers).pop() || null;
-        solaceArmed = Boolean(activeController);
-        lastControllerValue = null;
-        previousPoseTime = 0;
-        recentPositions.length = 0;
-        if (!solaceArmed) {
-          setVisualArmedState(false);
-          if (socket.connected) socket.emit("solace-motion", { speed: 0, active: false });
-          remoteMotionActive = false;
-        } else if (activeController) {
-          controlCenterValue = readControllerAxis(activeController);
-        }
       });
       scene.add(model);
     }
@@ -562,7 +556,36 @@ document.querySelector("#start").addEventListener("click", async () => {
       navigateSolaceMenu(frame);
       for (const model of controllerModels) {
         const hand = model.userData.handedness;
-        if ((hand !== "left" && hand !== "right") || !model.visible) continue;
+        if (hand !== "left" && hand !== "right") continue;
+        const source = session.inputSources.find((item) => item.handedness === hand);
+        const triggerPressed = Boolean(source && source.gamepad && source.gamepad.buttons[0] && source.gamepad.buttons[0].pressed);
+        const wasPressed = pressedControllers.has(model);
+        if (triggerPressed && !wasPressed) {
+          pressedControllers.add(model);
+          activeController = model;
+          lastUsedController = model;
+          controlCenterValue = readControllerAxis(model);
+          solaceArmed = true;
+          lastControllerValue = null;
+          previousPoseTime = 0;
+          recentPositions.length = 0;
+          solaceModeStartedAt = performance.now();
+          setVisualArmedState(true);
+          if (source) pulseSource(source, 0.28, 55);
+        } else if (!triggerPressed && wasPressed) {
+          pressedControllers.delete(model);
+          activeController = Array.from(pressedControllers).pop() || null;
+          solaceArmed = Boolean(activeController);
+          lastControllerValue = null;
+          previousPoseTime = 0;
+          recentPositions.length = 0;
+          if (!solaceArmed) {
+            setVisualArmedState(false);
+            if (socket.connected) socket.emit("solace-motion", { speed: 0, active: false });
+            remoteMotionActive = false;
+          } else if (activeController) controlCenterValue = readControllerAxis(activeController);
+        }
+        if (!model.visible) continue;
         const currentY = model.position.y;
         const previous = controllerMotionSamples[hand];
         if (previous) {
@@ -601,6 +624,8 @@ document.querySelector("#start").addEventListener("click", async () => {
       if (renderFrame % 4 === 0) particleGeometry.attributes.position.needsUpdate = true;
       if (renderFrame % 4 === 0) {
         platform.material.color.copy(idlePinkColor).lerp(activePinkColor, activePink);
+        midPlatform.material.color.copy(softPinkColor).lerp(activePinkColor, activePink * 0.85);
+        midPlatform.material.opacity = 0.2 + activePink * 0.22;
         innerPlatform.material.color.copy(softPinkColor).lerp(activePinkColor, activePink);
         railMaterial.color.copy(idlePinkColor).lerp(activePinkColor, activePink);
         grid.material.color.copy(idleGridColor).lerp(activeGridColor, activePink * 0.85);
@@ -645,11 +670,13 @@ document.querySelector("#start").addEventListener("click", async () => {
       if (solaceConfig.paused) {
         if (remoteMotionActive && socket.connected) socket.emit("solace-motion", { speed: 0, active: false });
         remoteMotionActive = false;
+        renderer.render(scene, camera);
         return;
       }
       if (solaceSessionEndsAt && time >= solaceSessionEndsAt) {
         updateSolacePause(true);
         status.textContent = "Límite de sesión alcanzado; Solace pausado.";
+        renderer.render(scene, camera);
         return;
       }
       // Three.js actualiza la pose del mando durante el frame de WebXR.
@@ -691,11 +718,11 @@ document.querySelector("#start").addEventListener("click", async () => {
         const sessionHint = solaceSessionEndsAt ? (sessionRemaining <= 3000 ? " · apagado gradual" : " · temporizador activo") : "";
         document.querySelector("#solace-vr-readout").textContent = `${solaceConfig.mode} · recorrido ${position}% · velocidad ${Math.round(outputSpeed * 100)}%${sessionHint}`;
         hapticVisualIntensity = Math.max(hapticVisualIntensity, smoothedSpeed * 0.72);
-        const hue = 0.92 - smoothedSpeed * 0.42;
+        const hue = 0.96 - smoothedSpeed * 0.06;
         if (renderFrame % 4 === 0) {
-          markerMat.color.setHSL(hue, 0.92, 0.6);
-          markerMat.emissive.setHSL(hue, 0.85, 0.35);
-          coreRail.material.color.setHSL(hue, 0.9, 0.62);
+          markerMat.color.setHSL(hue, 0.85, 0.66);
+          markerMat.emissive.setHSL(0.93, 0.9, 0.42);
+          coreRail.material.color.setHSL(hue, 0.88, 0.68);
         }
         if (time - lastMotionAt >= 180) {
           if (socket.connected) socket.emit("solace-motion", { speed: outputSpeed, position, minPos, maxPos, active: true });

@@ -34,7 +34,7 @@ Los comandos llegan al receptor del Quest, que usa el actuador háptico expuesto
 
 ### Receptor WebXR del Quest
 
-- Escena inmersiva Three.js con mandos rastreados, guía vertical, reacción rosa a la vibración, partículas flotantes y una onda que se expande por el suelo.
+- Escena inmersiva Three.js con mandos rastreados, guía vertical, paleta cálida ciruela/coral/magenta, panel 3D translúcido con filas redondeadas, anillos concéntricos, partículas y ondas en el suelo.
 - Mantener cualquiera de los gatillos activa el control del Solace. La altura de la mano al apretar se calibra como centro; moverla unos 7,5 cm arriba o abajo cubre el rango. Una zona muerta de 2 mm por fotograma filtra vibraciones pequeñas y el movimiento se suaviza para reducir el cansancio.
 - Un segmento iluminado en la guía vertical muestra el recorrido reciente enviado al Solace. Los anillos de los mandos y las estrellas reaccionan suavemente al movimiento y a la vibración.
 - Se pueden ajustar eje (Y, Z o combinado), rango, tope, curva, filtro de temblor y modo Manual/Pulso/Onda/Escalada. El modo asistido funciona mientras se mantiene el gatillo.
