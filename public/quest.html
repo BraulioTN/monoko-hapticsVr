@@ -15,8 +15,42 @@
     <label>Sala compartida
       <input id="room" value="monoko-room" maxlength="32">
     </label>
+    <details class="settings-panel" id="solace-xr-settings">
+      <summary>Ajustes Solace</summary>
+      <div class="settings-grid">
+        <label>Eje de movimiento
+          <select id="solace-axis"><option value="y">Vertical (Y)</option><option value="z">Profundidad (Z)</option><option value="yz">Combinado (Y + Z)</option></select>
+        </label>
+        <label>Modo mientras mantienes el gatillo
+          <select id="solace-mode"><option value="manual">Manual (mando)</option><option value="wave">Onda asistida</option><option value="escalate">Escalada suave</option></select>
+        </label>
+        <label>Recorrido mínimo <b id="solace-min-val">10%</b>
+          <input id="solace-min" type="range" min="0" max="70" value="10">
+        </label>
+        <label>Recorrido máximo <b id="solace-max-val">90%</b>
+          <input id="solace-max" type="range" min="30" max="100" value="90">
+        </label>
+        <label>Tope de velocidad <b id="solace-cap-val">80%</b>
+          <input id="solace-cap" type="range" min="15" max="100" value="80">
+        </label>
+        <label>Respuesta
+          <select id="solace-curve"><option value="soft">Suave</option><option value="linear" selected>Lineal</option><option value="aggressive">Agresiva</option></select>
+        </label>
+        <label>Filtro de temblor
+          <select id="solace-filter"><option value="0.001">Ligero</option><option value="0.002" selected>Normal</option><option value="0.004">Firme</option></select>
+        </label>
+        <label>Límite de sesión
+          <select id="solace-session-limit"><option value="0">Sin límite</option><option value="10">10 minutos</option><option value="20">20 minutos</option><option value="30">30 minutos</option></select>
+        </label>
+      </div>
+      <div class="lovense-actions">
+        <button type="button" id="solace-recenter">Recentrar</button>
+        <button type="button" id="solace-toggle-pause" aria-pressed="false">Pausar Solace</button>
+      </div>
+      <small>Dentro de VR: aprieta gatillo para recentrar. Aprieta el botón lateral de agarre para pausar o reanudar. El control asistido también requiere mantener el gatillo.</small>
+    </details>
     <button id="start">Entrar y activar controles</button>
-    <p id="solace-hint">Mantén el mando en una altura cómoda y aprieta el gatillo. Esa altura será el centro; basta mover la mano unos 7,5 cm arriba o abajo para cubrir el recorrido.</p>
+    <p id="solace-hint">Mantén el mando en una postura cómoda y aprieta el gatillo. Esa postura será el centro; mueve el mando en el eje elegido para cambiar el recorrido.</p>
     <p id="status">Pulsa el botón para iniciar WebXR.</p>
     <pre id="diagnostics" aria-live="polite"></pre>
     <small>Mantén esta página abierta dentro de la experiencia VR. WebXR requiere HTTPS o localhost y una acción del usuario para iniciar.</small>

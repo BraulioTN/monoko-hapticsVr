@@ -5,9 +5,14 @@ let scene, camera, renderer;
 let solaceArmed = false;
 let activeController = null;
 const pressedControllers = new Set();
-let lastControllerY = null;
-let controlCenterY = 1.05;
+let lastControllerValue = null;
+let controlCenterValue = 1.05;
 const controlHalfRange = 0.075;
+const SOLACE_STORAGE_KEY = "monoko-solace-xr-config-v1";
+const solaceConfig = { axis: "y", mode: "manual", rangeMin: 10, rangeMax: 90, speedCap: 0.8, curve: "linear", deadzone: 0.002, sessionLimit: 0, paused: false };
+let solaceModeStartedAt = 0;
+let solaceSessionEndsAt = 0;
+let remoteMotionActive = false;
 let lastMotionAt = 0;
 let previousPoseTime = 0;
 const recentPositions = [];
@@ -22,6 +27,92 @@ let pulseWaveMaterial = null;
 let shockwaveProgress = 0;
 let shockwaveStrength = 0;
 const socket = io();
+function loadSolaceConfig() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SOLACE_STORAGE_KEY) || "null");
+    if (saved && typeof saved === "object") Object.assign(solaceConfig, saved);
+  } catch {}
+  if (!["y", "z", "yz"].includes(solaceConfig.axis)) solaceConfig.axis = "y";
+  if (!["manual", "wave", "escalate"].includes(solaceConfig.mode)) solaceConfig.mode = "manual";
+  if (!["soft", "linear", "aggressive"].includes(solaceConfig.curve)) solaceConfig.curve = "linear";
+  const savedMin = Number(solaceConfig.rangeMin);
+  const savedMax = Number(solaceConfig.rangeMax);
+  solaceConfig.rangeMin = Math.max(0, Math.min(70, Number.isFinite(savedMin) ? savedMin : 10));
+  solaceConfig.rangeMax = Math.max(solaceConfig.rangeMin + 20, Math.min(100, Number.isFinite(savedMax) ? savedMax : 90));
+  solaceConfig.speedCap = Math.max(0.15, Math.min(1, Number(solaceConfig.speedCap) || 0.8));
+  if (![0.001, 0.002, 0.004].includes(Number(solaceConfig.deadzone))) solaceConfig.deadzone = 0.002;
+  if (![0, 10, 20, 30].includes(Number(solaceConfig.sessionLimit))) solaceConfig.sessionLimit = 0;
+  solaceConfig.paused = solaceConfig.paused === true;
+}
+function saveSolaceConfig() {
+  try { localStorage.setItem(SOLACE_STORAGE_KEY, JSON.stringify(solaceConfig)); } catch {}
+}
+function readControllerAxis(model) {
+  if (solaceConfig.axis === "z") return -model.position.z;
+  if (solaceConfig.axis === "yz") return model.position.y - model.position.z * 0.5;
+  return model.position.y;
+}
+function applySolaceCurve(speed) {
+  const value = Math.max(0, Math.min(1, speed));
+  if (solaceConfig.curve === "soft") return Math.pow(value, 1.5);
+  if (solaceConfig.curve === "aggressive") return Math.pow(value, 0.65);
+  return value;
+}
+function updateSolacePause(paused) {
+  solaceConfig.paused = paused;
+  saveSolaceConfig();
+  const button = document.querySelector("#solace-toggle-pause");
+  button.setAttribute("aria-pressed", String(paused));
+  button.textContent = paused ? "Reanudar Solace" : "Pausar Solace";
+  status.textContent = paused ? "Solace en pausa." : "Solace reanudado.";
+  if (paused && remoteMotionActive && socket.connected) socket.emit("solace-motion", { speed: 0, active: false });
+  if (paused) remoteMotionActive = false;
+}
+function syncSolaceControls() {
+  const axis = document.querySelector("#solace-axis");
+  const mode = document.querySelector("#solace-mode");
+  const min = document.querySelector("#solace-min");
+  const max = document.querySelector("#solace-max");
+  const cap = document.querySelector("#solace-cap");
+  const curve = document.querySelector("#solace-curve");
+  const filter = document.querySelector("#solace-filter");
+  const limit = document.querySelector("#solace-session-limit");
+  axis.value = solaceConfig.axis; mode.value = solaceConfig.mode;
+  min.value = solaceConfig.rangeMin; max.value = solaceConfig.rangeMax;
+  cap.value = Math.round(solaceConfig.speedCap * 100); curve.value = solaceConfig.curve;
+  filter.value = String(solaceConfig.deadzone); limit.value = String(solaceConfig.sessionLimit);
+  document.querySelector("#solace-min-val").textContent = `${solaceConfig.rangeMin}%`;
+  document.querySelector("#solace-max-val").textContent = `${solaceConfig.rangeMax}%`;
+  document.querySelector("#solace-cap-val").textContent = `${Math.round(solaceConfig.speedCap * 100)}%`;
+  const pauseButton = document.querySelector("#solace-toggle-pause");
+  pauseButton.setAttribute("aria-pressed", String(solaceConfig.paused));
+  pauseButton.textContent = solaceConfig.paused ? "Reanudar Solace" : "Pausar Solace";
+}
+loadSolaceConfig();
+syncSolaceControls();
+document.querySelector("#solace-axis").addEventListener("change", (event) => { solaceConfig.axis = event.target.value; saveSolaceConfig(); });
+document.querySelector("#solace-mode").addEventListener("change", (event) => { solaceConfig.mode = event.target.value; solaceModeStartedAt = performance.now(); saveSolaceConfig(); });
+document.querySelector("#solace-curve").addEventListener("change", (event) => { solaceConfig.curve = event.target.value; saveSolaceConfig(); });
+document.querySelector("#solace-filter").addEventListener("change", (event) => { solaceConfig.deadzone = Number(event.target.value); saveSolaceConfig(); });
+document.querySelector("#solace-session-limit").addEventListener("change", (event) => { solaceConfig.sessionLimit = Number(event.target.value); saveSolaceConfig(); });
+document.querySelector("#solace-min").addEventListener("input", (event) => {
+  solaceConfig.rangeMin = Math.min(Number(event.target.value), solaceConfig.rangeMax - 20);
+  saveSolaceConfig(); syncSolaceControls();
+});
+document.querySelector("#solace-max").addEventListener("input", (event) => {
+  solaceConfig.rangeMax = Math.max(Number(event.target.value), solaceConfig.rangeMin + 20);
+  saveSolaceConfig(); syncSolaceControls();
+});
+document.querySelector("#solace-cap").addEventListener("input", (event) => { solaceConfig.speedCap = Number(event.target.value) / 100; saveSolaceConfig(); syncSolaceControls(); });
+document.querySelector("#solace-toggle-pause").addEventListener("click", () => updateSolacePause(!solaceConfig.paused));
+document.querySelector("#solace-recenter").addEventListener("click", () => {
+  if (activeController) {
+    controlCenterValue = readControllerAxis(activeController);
+    lastControllerValue = null;
+    recentPositions.length = 0;
+    status.textContent = "Centro Solace recalibrado.";
+  } else status.textContent = "Aprieta un gatillo en VR para recentrar el control.";
+});
 function triggerFloorPulse(intensity = 0.7) {
   if (!pulseWaveRing) return;
   shockwaveProgress = 0.01;
@@ -179,6 +270,7 @@ document.querySelector("#start").addEventListener("click", async () => {
     session = await navigator.xr.requestSession("immersive-vr", {
       optionalFeatures: ["local-floor"]
     });
+    solaceSessionEndsAt = solaceConfig.sessionLimit ? performance.now() + solaceConfig.sessionLimit * 60000 : 0;
     hapticVisualIntensity = 0;
     smoothedSpeed = 0;
     hapticPinkMix = 0;
@@ -318,25 +410,34 @@ document.querySelector("#start").addEventListener("click", async () => {
       model.addEventListener("selectstart", () => {
         pressedControllers.add(model);
         activeController = model;
-        controlCenterY = model.position.y;
+        controlCenterValue = readControllerAxis(model);
         solaceArmed = true;
-        lastControllerY = null;
+        lastControllerValue = null;
         previousPoseTime = 0;
         recentPositions.length = 0;
+        solaceModeStartedAt = performance.now();
         setVisualArmedState(true);
+        const source = session && session.inputSources.find((item) => item.handedness === model.userData.handedness);
+        if (source) pulseSource(source, 0.28, 55);
+      });
+      model.addEventListener("squeezestart", () => {
+        updateSolacePause(!solaceConfig.paused);
+        const source = session && session.inputSources.find((item) => item.handedness === model.userData.handedness);
+        if (source) pulseSource(source, 0.35, 65);
       });
       model.addEventListener("selectend", () => {
         pressedControllers.delete(model);
         activeController = Array.from(pressedControllers).pop() || null;
         solaceArmed = Boolean(activeController);
-        lastControllerY = null;
+        lastControllerValue = null;
         previousPoseTime = 0;
         recentPositions.length = 0;
         if (!solaceArmed) {
           setVisualArmedState(false);
           if (socket.connected) socket.emit("solace-motion", { speed: 0, active: false });
+          remoteMotionActive = false;
         } else if (activeController) {
-          controlCenterY = activeController.position.y;
+          controlCenterValue = readControllerAxis(activeController);
         }
       });
       scene.add(model);
@@ -426,11 +527,23 @@ document.querySelector("#start").addEventListener("click", async () => {
         smoothedSpeed *= 0.92;
         return;
       }
+      if (solaceConfig.paused) {
+        if (remoteMotionActive && socket.connected) socket.emit("solace-motion", { speed: 0, active: false });
+        remoteMotionActive = false;
+        return;
+      }
+      if (solaceSessionEndsAt && time >= solaceSessionEndsAt) {
+        updateSolacePause(true);
+        status.textContent = "Límite de sesión alcanzado; Solace pausado.";
+        return;
+      }
       // Three.js actualiza la pose del mando durante el frame de WebXR.
-      const y = activeController.position.y;
-      const clampedY = Math.max(controlCenterY - controlHalfRange, Math.min(controlCenterY + controlHalfRange, y));
-      const position = Math.round(((clampedY - (controlCenterY - controlHalfRange)) / (controlHalfRange * 2)) * 100);
-      markerGroup.position.set(0.25, 0.7 + position * 0.007, -0.8);
+      const axisValue = readControllerAxis(activeController);
+      const clampedAxis = Math.max(controlCenterValue - controlHalfRange, Math.min(controlCenterValue + controlHalfRange, axisValue));
+      const rawPosition = Math.round(((clampedAxis - (controlCenterValue - controlHalfRange)) / (controlHalfRange * 2)) * 100);
+      const position = Math.round(solaceConfig.rangeMin + (rawPosition / 100) * (solaceConfig.rangeMax - solaceConfig.rangeMin));
+      const visualPosition = (position - solaceConfig.rangeMin) / Math.max(1, solaceConfig.rangeMax - solaceConfig.rangeMin) * 100;
+      markerGroup.position.set(0.25, 0.7 + visualPosition * 0.007, -0.8);
       recentPositions.push({ time, position });
       while (recentPositions.length && time - recentPositions[0].time > 1200) recentPositions.shift();
       let minPos = 100;
@@ -444,12 +557,17 @@ document.querySelector("#start").addEventListener("click", async () => {
       strokeRangeBar.position.y = 0.7 + ((minPos + maxPos) / 200) * 0.7;
       strokeRangeMat.color.copy(idlePinkColor).lerp(activePinkColor, Math.max(activePink, 0.45));
       strokeRangeMat.opacity = 0.35 + Math.min(0.55, smoothedSpeed * 0.55 + activePink * 0.25);
-      if (lastControllerY !== null) {
+      if (lastControllerValue !== null) {
         const dt = Math.max(0.001, (time - previousPoseTime) / 1000);
-        const deltaY = Math.abs(y - lastControllerY);
-        const effectiveDelta = deltaY < 0.002 ? 0 : deltaY;
+        const deltaY = Math.abs(axisValue - lastControllerValue);
+        const effectiveDelta = deltaY < solaceConfig.deadzone ? 0 : deltaY;
         const rawSpeed = Math.min(1, effectiveDelta / dt / 0.45);
         smoothedSpeed = smoothedSpeed * 0.78 + rawSpeed * 0.22;
+        let assistedSpeed = smoothedSpeed;
+        if (solaceConfig.mode === "wave") assistedSpeed = 0.2 + 0.8 * (0.5 + 0.5 * Math.sin(time * 0.003));
+        else if (solaceConfig.mode === "escalate") assistedSpeed = Math.min(1, 0.15 + ((time - solaceModeStartedAt) / 20000) * 0.85);
+        let outputSpeed = Math.min(solaceConfig.speedCap, applySolaceCurve(assistedSpeed));
+        if (solaceSessionEndsAt) outputSpeed *= Math.max(0.07, Math.min(1, (solaceSessionEndsAt - time) / 3000));
         hapticVisualIntensity = Math.max(hapticVisualIntensity, smoothedSpeed * 0.72);
         const hue = 0.92 - smoothedSpeed * 0.42;
         if (renderFrame % 4 === 0) {
@@ -458,11 +576,12 @@ document.querySelector("#start").addEventListener("click", async () => {
           coreRail.material.color.setHSL(hue, 0.9, 0.62);
         }
         if (time - lastMotionAt >= 180) {
-          if (socket.connected) socket.emit("solace-motion", { speed: smoothedSpeed, position, minPos, maxPos, active: true });
+          if (socket.connected) socket.emit("solace-motion", { speed: outputSpeed, position, minPos, maxPos, active: true });
+          remoteMotionActive = socket.connected;
           lastMotionAt = time;
         }
       } else lastMotionAt = time;
-      lastControllerY = y;
+      lastControllerValue = axisValue;
       previousPoseTime = time;
     });
 
@@ -491,6 +610,8 @@ document.querySelector("#start").addEventListener("click", async () => {
       if (pulseWaveRing) pulseWaveRing.visible = false;
       if (pulseWaveMaterial) pulseWaveMaterial.opacity = 0;
       if (strokeRangeBar) strokeRangeBar.visible = false;
+      solaceSessionEndsAt = 0;
+      remoteMotionActive = false;
       if (socket.connected) socket.emit("solace-motion", { speed: 0, active: false });
       session = null;
       renderer.setAnimationLoop(null);
