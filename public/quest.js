@@ -65,6 +65,7 @@ function updateSolacePause(paused) {
   button.setAttribute("aria-pressed", String(paused));
   button.textContent = paused ? "Reanudar Solace" : "Pausar Solace";
   status.textContent = paused ? "Solace en pausa." : "Solace reanudado.";
+  document.querySelector("#solace-vr-readout").textContent = paused ? "Pausado · toca Reanudar Solace para continuar." : "Solace activo al mantener el gatillo.";
   if (paused && remoteMotionActive && socket.connected) socket.emit("solace-motion", { speed: 0, active: false });
   if (paused) remoteMotionActive = false;
 }
@@ -90,7 +91,13 @@ function syncSolaceControls() {
 }
 loadSolaceConfig();
 syncSolaceControls();
-document.querySelector("#solace-axis").addEventListener("change", (event) => { solaceConfig.axis = event.target.value; saveSolaceConfig(); });
+document.querySelector("#solace-axis").addEventListener("change", (event) => {
+  solaceConfig.axis = event.target.value;
+  if (activeController) controlCenterValue = readControllerAxis(activeController);
+  lastControllerValue = null;
+  recentPositions.length = 0;
+  saveSolaceConfig();
+});
 document.querySelector("#solace-mode").addEventListener("change", (event) => { solaceConfig.mode = event.target.value; solaceModeStartedAt = performance.now(); saveSolaceConfig(); });
 document.querySelector("#solace-curve").addEventListener("change", (event) => { solaceConfig.curve = event.target.value; saveSolaceConfig(); });
 document.querySelector("#solace-filter").addEventListener("change", (event) => { solaceConfig.deadzone = Number(event.target.value); saveSolaceConfig(); });
@@ -267,9 +274,14 @@ document.querySelector("#start").addEventListener("click", async () => {
   try {
     const supported = await navigator.xr.isSessionSupported("immersive-vr");
     if (!supported) throw new Error("immersive-vr no está disponible");
+    const overlayRoot = document.querySelector("#xr-overlay");
     session = await navigator.xr.requestSession("immersive-vr", {
-      optionalFeatures: ["local-floor"]
+      optionalFeatures: ["local-floor", "dom-overlay"],
+      domOverlay: { root: overlayRoot }
     });
+    const overlayAvailable = Boolean(session.domOverlayState);
+    document.body.classList.toggle("xr-active", overlayAvailable);
+    document.querySelector("#solace-xr-settings").open = overlayAvailable;
     solaceSessionEndsAt = solaceConfig.sessionLimit ? performance.now() + solaceConfig.sessionLimit * 60000 : 0;
     hapticVisualIntensity = 0;
     smoothedSpeed = 0;
@@ -553,8 +565,11 @@ document.querySelector("#start").addEventListener("click", async () => {
         maxPos = Math.max(maxPos, sample.position);
       }
       const strokeRatio = Math.max(0.08, (maxPos - minPos) / 100);
-      strokeRangeBar.scale.y = Math.max(0.05, strokeRatio * 0.7);
-      strokeRangeBar.position.y = 0.7 + ((minPos + maxPos) / 200) * 0.7;
+      const configuredSpan = Math.max(1, solaceConfig.rangeMax - solaceConfig.rangeMin);
+      const visualMinPos = ((minPos - solaceConfig.rangeMin) / configuredSpan) * 100;
+      const visualMaxPos = ((maxPos - solaceConfig.rangeMin) / configuredSpan) * 100;
+      strokeRangeBar.scale.y = Math.max(0.05, ((visualMaxPos - visualMinPos) / 100) * 0.7);
+      strokeRangeBar.position.y = 0.7 + ((visualMinPos + visualMaxPos) / 200) * 0.7;
       strokeRangeMat.color.copy(idlePinkColor).lerp(activePinkColor, Math.max(activePink, 0.45));
       strokeRangeMat.opacity = 0.35 + Math.min(0.55, smoothedSpeed * 0.55 + activePink * 0.25);
       if (lastControllerValue !== null) {
@@ -568,6 +583,9 @@ document.querySelector("#start").addEventListener("click", async () => {
         else if (solaceConfig.mode === "escalate") assistedSpeed = Math.min(1, 0.15 + ((time - solaceModeStartedAt) / 20000) * 0.85);
         let outputSpeed = Math.min(solaceConfig.speedCap, applySolaceCurve(assistedSpeed));
         if (solaceSessionEndsAt) outputSpeed *= Math.max(0.07, Math.min(1, (solaceSessionEndsAt - time) / 3000));
+        const sessionRemaining = solaceSessionEndsAt ? solaceSessionEndsAt - time : 0;
+        const sessionHint = solaceSessionEndsAt ? (sessionRemaining <= 3000 ? " · apagado gradual" : " · temporizador activo") : "";
+        document.querySelector("#solace-vr-readout").textContent = `${solaceConfig.mode} · recorrido ${position}% · velocidad ${Math.round(outputSpeed * 100)}%${sessionHint}`;
         hapticVisualIntensity = Math.max(hapticVisualIntensity, smoothedSpeed * 0.72);
         const hue = 0.92 - smoothedSpeed * 0.42;
         if (renderFrame % 4 === 0) {
@@ -588,6 +606,7 @@ document.querySelector("#start").addEventListener("click", async () => {
     socket.emit("join-quest", document.querySelector("#room").value.trim());
     status.textContent = "Quest conectado. Esperando órdenes de vibración…";
     diagnostics.textContent += "Sesión immersive-vr iniciada.\n";
+    diagnostics.textContent += overlayAvailable ? "Menú disponible dentro de VR.\n" : "Este navegador no ofrece DOM Overlay; los ajustes no aparecerán dentro de VR.\n";
     inspectInputs();
     session.addEventListener("end", () => {
       solaceArmed = false;
@@ -612,6 +631,8 @@ document.querySelector("#start").addEventListener("click", async () => {
       if (strokeRangeBar) strokeRangeBar.visible = false;
       solaceSessionEndsAt = 0;
       remoteMotionActive = false;
+      document.body.classList.remove("xr-active");
+      document.querySelector("#solace-xr-settings").open = false;
       if (socket.connected) socket.emit("solace-motion", { speed: 0, active: false });
       session = null;
       renderer.setAnimationLoop(null);

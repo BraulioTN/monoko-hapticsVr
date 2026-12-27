@@ -15,9 +15,10 @@
     <label>Sala compartida
       <input id="room" value="monoko-room" maxlength="32">
     </label>
-    <details class="settings-panel" id="solace-xr-settings">
-      <summary>Ajustes Solace</summary>
-      <div class="settings-grid">
+    <div id="xr-overlay">
+      <details class="settings-panel" id="solace-xr-settings">
+        <summary>Ajustes Solace en VR</summary>
+        <div class="settings-grid">
         <label>Eje de movimiento
           <select id="solace-axis"><option value="y">Vertical (Y)</option><option value="z">Profundidad (Z)</option><option value="yz">Combinado (Y + Z)</option></select>
         </label>
@@ -42,13 +43,15 @@
         <label>Límite de sesión
           <select id="solace-session-limit"><option value="0">Sin límite</option><option value="10">10 minutos</option><option value="20">20 minutos</option><option value="30">30 minutos</option></select>
         </label>
-      </div>
-      <div class="lovense-actions">
-        <button type="button" id="solace-recenter">Recentrar</button>
-        <button type="button" id="solace-toggle-pause" aria-pressed="false">Pausar Solace</button>
-      </div>
-      <small>Dentro de VR: aprieta gatillo para recentrar. Aprieta el botón lateral de agarre para pausar o reanudar. El control asistido también requiere mantener el gatillo.</small>
-    </details>
+        </div>
+        <div class="lovense-actions">
+          <button type="button" id="solace-recenter">Recentrar</button>
+          <button type="button" id="solace-toggle-pause" aria-pressed="false">Pausar Solace</button>
+        </div>
+        <p id="solace-vr-readout" aria-live="polite">Listo para entrar a VR.</p>
+        <small>En VR, abre este menú para ajustar opciones. Aprieta el botón lateral de agarre para pausar/reanudar; el gatillo recentra y controla el movimiento.</small>
+      </details>
+    </div>
     <button id="start">Entrar y activar controles</button>
     <p id="solace-hint">Mantén el mando en una postura cómoda y aprieta el gatillo. Esa postura será el centro; mueve el mando en el eje elegido para cambiar el recorrido.</p>
     <p id="status">Pulsa el botón para iniciar WebXR.</p>
